@@ -652,7 +652,16 @@ function _buildLeanPatternStepsForStorage(steps) {
   });
 }
 
-function _buildFindingMutations(patternId, extractedFindings, existingFindings, previousFindingIds) {
+// True when the copy of a finding in this save is identical to the copy the pattern document
+// already held, i.e. this save did not touch the finding.
+function _isFindingUnchangedFromEmbedded(nextFinding, previousEmbedded) {
+  if (!nextFinding || !previousEmbedded) return false;
+  return String(nextFinding.name || '') === String(previousEmbedded.name || '')
+    && Boolean(nextFinding.isRedFinding) === Boolean(previousEmbedded.isRedFinding)
+    && JSON.stringify(cloneRichContentForStorage(nextFinding.content || [])) === JSON.stringify(cloneRichContentForStorage(previousEmbedded.content || []));
+}
+
+function _buildFindingMutations(patternId, extractedFindings, existingFindings, previousFindingIds, previousEmbeddedFindings) {
   var nextIds = Object.keys(extractedFindings || {});
   var allIds = (previousFindingIds || []).concat(nextIds).filter(function(id, index, list) {
     return id && list.indexOf(id) === index;
@@ -687,6 +696,19 @@ function _buildFindingMutations(patternId, extractedFindings, existingFindings, 
     }
 
     var mergedLinks = _mergeFindingLinks(baseLinks, nextFinding.links || []);
+
+    // Findings are edited in their own documents, so the copy embedded in a pattern document
+    // can be out of date. A save that merely carries that old copy along (same as what the
+    // pattern already stored) must not overwrite the finding's newer title, text or red flag.
+    if (existing && _isFindingUnchangedFromEmbedded(nextFinding, previousEmbeddedFindings && previousEmbeddedFindings[findingId])) {
+      nextFinding = Object.assign({}, nextFinding, {
+        name: existing.name || nextFinding.name,
+        nameKey: existing.nameKey || nextFinding.nameKey,
+        content: existing.content || [],
+        isRedFinding: Boolean(existing.isRedFinding)
+      });
+    }
+
     var nextContent = cloneRichContentForStorage(nextFinding.content || []);
     if (!_richContentHasMaterial(nextContent) && existing && _richContentHasMaterial(existing.content || [])) {
       nextContent = cloneRichContentForStorage(existing.content || []);
@@ -1244,13 +1266,14 @@ function updatePattern(uid, patternId, data) {
         return transaction.get(patternRef).then(function(existingDoc) {
           var existingPattern = existingDoc.exists ? _normalisePatternDoc(existingDoc.data() || {}) : { steps: [] };
           var previousFindingIds = _collectFindingIdsFromSteps(existingPattern.steps || []);
+          var previousEmbeddedFindings = _extractFindingsFromSteps(patternId, data.name, data.modality || 'Other', JSON.parse(JSON.stringify(existingPattern.steps || [])));
           var nextFindingIds = Object.keys(extractedFindings || {});
           var allFindingIds = previousFindingIds.concat(nextFindingIds).filter(function(id, index, list) {
             return id && list.indexOf(id) === index;
           });
 
           return _transactionGetFindingsByIds(transaction, uid, allFindingIds).then(function(existingFindings) {
-            var findingMutations = _buildFindingMutations(patternId, extractedFindings, existingFindings, previousFindingIds);
+            var findingMutations = _buildFindingMutations(patternId, extractedFindings, existingFindings, previousFindingIds, previousEmbeddedFindings);
             var payload = buildPayload(stepsForWrite);
 
             _applyFindingMutationsToTransaction(transaction, uid, findingMutations);

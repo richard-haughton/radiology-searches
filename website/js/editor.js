@@ -1894,6 +1894,7 @@ function hasAnyRichContent(content) {
     if (chunk.type === 'image') return Boolean(chunk.url || chunk.data);
     if (chunk.type === 'link') return Boolean((chunk.url || '').trim() || (chunk.text || '').trim());
     if (chunk.type === 'subsection') return Boolean((chunk.title || '').trim()) || hasAnyRichContent(chunk.content || []);
+    if (chunk.type === 'list') return (chunk.items || []).some(item => hasAnyRichContent(Array.isArray(item) ? item : (item && item.content) || []));
     return Boolean((chunk.text || '').trim());
   });
 }
@@ -2848,6 +2849,15 @@ async function prepareStepsForStorage(steps) {
   return out;
 }
 
+// editorUid is only set while the pattern editor is open; findings and steps are also saved
+// from their own windows, so fall back to the signed-in user. Without a uid the upload fails
+// and the image stays embedded, which can push the document past Firestore's 1MB limit.
+function getImageUploadUid() {
+  if (editorUid) return editorUid;
+  const user = typeof appAuth !== 'undefined' && appAuth ? appAuth.currentUser : null;
+  return (user && user.uid) || '';
+}
+
 async function compressRichContentForStorage(richContent) {
   const chunks = normaliseRichContent(richContent || []);
   const out = [];
@@ -2871,7 +2881,7 @@ async function compressRichContentForStorage(richContent) {
         // Keep original chunk if compression fails.
       }
       try {
-        const uploaded = await uploadImageToStorage(editorUid, data, format);
+        const uploaded = await uploadImageToStorage(getImageUploadUid(), data, format);
         out.push({ type: 'image', url: uploaded.url, path: uploaded.path, format: format });
       } catch (e) {
         console.warn('Image upload failed, keeping embedded copy:', e);
@@ -2889,6 +2899,9 @@ async function compressRichContentForStorage(richContent) {
       out.push({
         type: 'subsection',
         subsectionId: String(chunk.subsectionId || '').trim() || makeSubsectionId(),
+        // Keep the link to the finding's own document. Without it the id is rebuilt from the
+        // title, which splits a renamed finding into a second, separate finding.
+        findingId: String(chunk.findingId || '').trim(),
         title: chunk.title || '',
         isRedFinding: Boolean(chunk.isRedFinding),
         linkMeta: null,
