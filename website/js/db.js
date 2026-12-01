@@ -95,26 +95,54 @@ function savePatternFolders(uid, folders, assignmentChanges) {
 }
 
 // ── Pinned findings ──────────────────────────────────────────
-// One settings doc per user: { pins: { findingId: pinnedAtMillis } }. Kept off the finding docs because
-// those are rebuilt whenever a pattern is saved and replaced by a main-dataset resync.
+// One settings doc per user: { pins: { findingId: pinnedAtMillis }, folders: { findingId: [folderId, ...] } }.
+// A pin with no folders entry shows on every pattern; one with folders shows only on patterns filed in any
+// of them. Kept off the finding docs because those are rebuilt whenever a pattern is saved and replaced by
+// a main-dataset resync.
 function _pinnedFindingsRef(uid) { return _userRef(uid).collection('settings').doc('pinnedFindings'); }
+
+function _normalisePinnedFindings(data) {
+  var rawPins = (data && data.pins && typeof data.pins === 'object') ? data.pins : {};
+  var rawFolders = (data && data.folders && typeof data.folders === 'object') ? data.folders : {};
+  var pins = {};
+  var folders = {};
+  Object.keys(rawPins).forEach(function(findingId) {
+    var at = Number(rawPins[findingId]);
+    if (!findingId || !isFinite(at)) return;
+    pins[findingId] = at;
+
+    var ids = (Array.isArray(rawFolders[findingId]) ? rawFolders[findingId] : []).map(function(folderId) {
+      return String(folderId || '').trim();
+    }).filter(function(folderId, index, list) {
+      return folderId && list.indexOf(folderId) === index;
+    });
+    if (ids.length) folders[findingId] = ids;
+  });
+  return { pins: pins, folders: folders };
+}
 
 function subscribePinnedFindings(uid, callback) {
   return _pinnedFindingsRef(uid).onSnapshot(function(snap) {
-    var raw = (snap.exists && snap.data() && typeof snap.data().pins === 'object') ? snap.data().pins : {};
-    var pins = {};
-    Object.keys(raw || {}).forEach(function(findingId) {
-      var at = Number(raw[findingId]);
-      if (findingId && isFinite(at)) pins[findingId] = at;
-    });
-    callback(pins);
+    callback(_normalisePinnedFindings(snap.exists ? (snap.data() || {}) : {}));
   }, function(err) { console.error('subscribePinnedFindings error:', err); });
 }
 
+// Unpinning also forgets the pin's folders, so pinning it again starts out on every pattern.
 function setFindingPinned(uid, findingId, pinned) {
-  var pins = {};
-  pins[findingId] = pinned ? Date.now() : firebase.firestore.FieldValue.delete();
-  return _pinnedFindingsRef(uid).set({ pins: pins, updatedAt: _now() }, { merge: true });
+  var update = { pins: {}, updatedAt: _now() };
+  update.pins[findingId] = pinned ? Date.now() : firebase.firestore.FieldValue.delete();
+  if (!pinned) {
+    update.folders = {};
+    update.folders[findingId] = firebase.firestore.FieldValue.delete();
+  }
+  return _pinnedFindingsRef(uid).set(update, { merge: true });
+}
+
+// An empty folderIds shows the pin on every pattern.
+function setPinnedFindingFolders(uid, findingId, folderIds) {
+  var folders = {};
+  folders[findingId] = (folderIds && folderIds.length) ? folderIds.slice() : firebase.firestore.FieldValue.delete();
+  return _pinnedFindingsRef(uid).set({ folders: folders, updatedAt: _now() }, { merge: true });
 }
 
 function stripStepTitleNumbering(title) {

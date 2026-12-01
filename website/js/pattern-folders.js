@@ -1,7 +1,7 @@
 // pattern-folders.js — custom folders for the Search Patterns list. Plain script, no modules.
 // Depends on db.js (folder persistence) and patterns.js (allPatterns, filteredPatterns, activeModality,
 // selectedPatternId, _pUid, applyFilters, openPatternListMenu, renderPatternListMenu,
-// updatePatternListSelection).
+// updatePatternListSelection), and findings-tabs.js (pinned tabs limited to folders).
 //
 // A folder is just a label the user files patterns under, so it lives in its own settings doc rather than
 // on the patterns: filing a pattern never rewrites it, and shared/exported patterns are unaffected.
@@ -46,6 +46,7 @@ function initPatternFolders(uid) {
     } else {
       renderPatternTree();
     }
+    refreshFindingTabsAndFolders(); // pinned finding tabs can be limited to folders
     renderPatternListMenu(); // keeps an open pattern's folder checkboxes live as they're checked/unchecked
   });
 }
@@ -421,7 +422,15 @@ async function deletePatternFolder(folderId) {
   const detail = count
     ? 'The ' + (count === 1 ? 'pattern' : count + ' patterns') + ' inside will stay in your library.'
     : 'It is empty.';
-  const ok = await showConfirm('Delete Folder', 'Delete the folder "' + folder.name + '"? ' + detail);
+  // A pinned finding limited to this folder alone falls back to every pattern (see findings-tabs.js).
+  const pinCount = getPinnedFindingRecords().filter(function(record) {
+    const ids = getPinnedFindingFolderIds(record.findingId);
+    return ids.length === 1 && ids[0] === folderId;
+  }).length;
+  const pinDetail = pinCount
+    ? ' ' + (pinCount === 1 ? '1 pinned finding' : pinCount + ' pinned findings') + ' shown only in this folder will show on every pattern.'
+    : '';
+  const ok = await showConfirm('Delete Folder', 'Delete the folder "' + folder.name + '"? ' + detail + pinDetail);
   if (!ok) return;
 
   try {

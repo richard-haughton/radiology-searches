@@ -12,6 +12,7 @@ var _notesSearchActiveModality = 'All';
 var _notesSearchRedOnly = false;
 var _notesSearchPinnedOnly = false;
 var _notesSearchPins = {};
+var _notesSearchPinFolders = {};   // findingId -> [folderId, ...]; no entry means every pattern
 var _notesSearchPinsUnsubscribe = null;
 
 var NOTES_SEARCH_SECTION_LABELS = {
@@ -140,17 +141,19 @@ function startNotesSearchSubscription() {
     _notesSearchPinsUnsubscribe = null;
   }
 
-  _notesSearchPinsUnsubscribe = subscribePinnedFindings(_notesSearchUid, function(pins) {
-    _notesSearchPins = pins || {};
+  _notesSearchPinsUnsubscribe = subscribePinnedFindings(_notesSearchUid, function(state) {
+    _notesSearchPins = state.pins;
+    _notesSearchPinFolders = state.folders;
     applyNotesSearchFilters();
     refreshPinnedFindingsViews();
+    renderPatternListMenu(); // keeps an open folder menu's checkboxes live
   });
 }
 
-// Keeps the search pattern findings window in step with pin changes (it lives in patterns.js).
+// Keeps the findings window's tabs (findings-tabs.js) in step with finding and pin changes.
 function refreshPinnedFindingsViews() {
   syncFindingPinButtons();
-  if (typeof refreshPinnedFindingsInPatternView === 'function') refreshPinnedFindingsInPatternView();
+  refreshFindingTabsAndFolders();
 }
 
 // Pinned findings that still exist, most recently pinned first.
@@ -168,7 +171,7 @@ function applyFindingPinButtonState(btn) {
   btn.classList.toggle('is-pinned', pinned);
   btn.setAttribute('aria-pressed', pinned ? 'true' : 'false');
   btn.setAttribute('aria-label', (pinned ? 'Unpin ' : 'Pin ') + title);
-  btn.title = pinned ? 'Unpin finding' : 'Pin finding to the top';
+  btn.title = pinned ? 'Unpin finding' : 'Pin finding (keeps it open as a tab)';
 }
 
 function buildFindingPinButton(findingId, title) {
@@ -809,6 +812,7 @@ function renderNotesSearchResults(results, query) {
     var headSide = document.createElement('div');
     headSide.className = 'notes-result-head-side';
     headSide.appendChild(badge);
+    headSide.appendChild(buildFindingFolderButton(result.findingId, title.textContent));
     headSide.appendChild(pinBtn);
 
     header.appendChild(title);
@@ -1687,8 +1691,18 @@ async function applyFindingToSelectedStep() {
     var targetStep = targetSteps[targetIndex] || {};
     targetStep.sections = buildSearchSections(targetStep.sections, normaliseRichContent(targetStep.richContent || targetStep.rich_content || []));
     targetStep.sections.dontMissPathology = normaliseRichContent(targetStep.sections.dontMissPathology || []);
+    var sourceFindingId = String(_findingsAddContext.findingId || '').trim();
+    if (sourceFindingId && targetStep.sections.dontMissPathology.some(function(item) {
+      return item && item.type === 'subsection' && String(item.findingId || '').trim() === sourceFindingId;
+    })) {
+      statusEl.textContent = 'This finding is already in that step.';
+      return;
+    }
     targetStep.sections.dontMissPathology.push({
       type: 'subsection',
+      // Keep the finding's own id so the step links to this finding. Without it the id is
+      // rebuilt from the title, which creates a second copy of a renamed finding.
+      findingId: sourceFindingId,
       title: String(_findingsAddContext.subsectionTitle || _findingsAddContext.stepTitle || 'Finding').trim() || 'Finding',
       isRedFinding: isRedFinding,
       content: buildFindingContentFromRichContent(sourceContent, isRedFinding)
@@ -1792,7 +1806,7 @@ function openSearchResultPreview(result) {
   });
 }
 
-// Shared finding preview window, used by the Findings tab and the Search Patterns findings window.
+// Finding preview window, used by the Findings tab.
 // The "Open in Patterns Tab" button only shows when onOpenInPatterns is given.
 function showFindingPreviewModal(options) {
   var opts = options || {};

@@ -3544,6 +3544,7 @@ function normaliseRichContent(richContent) {
       return {
         type: 'subsection',
         subsectionId: String(chunk?.subsectionId || chunk?.subsection_id || '').trim() || makeSubsectionId(),
+        findingId: String(chunk?.findingId || chunk?.finding_id || '').trim(),
         title: normaliseMultilineText(chunk?.title || chunk?.name || ''),
         isRedFinding: Boolean(chunk?.isRedFinding || chunk?.is_red_finding || chunk?.findingRed),
         linkMeta: normaliseSectionLinkMeta(chunk?.linkMeta || chunk?.link_meta || null),

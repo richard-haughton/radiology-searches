@@ -1,0 +1,405 @@
+// findings-tabs.js — tabs inside the Search Patterns findings window. Plain script, no modules.
+// Depends on notes-search.js (finding records, pins, pin/edit buttons), pattern-folders.js (folders and
+// which patterns are in them) and patterns.js (selectedPatternId, renderRichContent, the floating menu).
+//
+// "This step" is always the first tab. After it come the pinned findings, which are always open and can't
+// be closed, only unpinned. A pin can be limited to some folders; its tab then shows only while the open
+// pattern is in one of them. Last come findings the reader opened, which stay until closed (or a reload).
+
+var FINDING_TAB_STEP = '';          // key of the "This step" tab; every other tab's key is its findingId
+var _activeFindingTab = FINDING_TAB_STEP;
+var _openedFindingTabs = [];        // [{ findingId, fallback, seen }] — see getFindingTabRecord
+var _findingTabsPatternId = null;   // pattern the tabs were last drawn for
+var _findingTabsSignature = null;   // what the tab strip currently shows, so step changes don't redraw it
+var _findingTabPageShown = null;    // { record, canOpenLink } currently drawn in the tab page
+
+// ── Which tabs are open ──────────────────────────────────────
+function getFindingRecordById(findingId) {
+  return _notesSearchRecords.find(function(record) { return record.findingId === findingId; }) || null;
+}
+
+// Folders that still exist. If every folder a pin was limited to has been deleted, this is empty and the
+// pin shows everywhere again rather than becoming unreachable.
+function getPinnedFindingFolderIds(findingId) {
+  return (_notesSearchPinFolders[findingId] || []).filter(function(folderId) {
+    return Boolean(getPatternFolderById(folderId));
+  });
+}
+
+function isPinnedFindingShownHere(findingId) {
+  if (!(_notesSearchPinFolders[findingId] || []).length) return true;
+  if (!_patternFoldersLoaded) return false; // can't tell yet; don't flash it on the wrong pattern
+  var folderIds = getPinnedFindingFolderIds(findingId);
+  return !folderIds.length || folderIds.some(function(folderId) {
+    return patternHasFolder(selectedPatternId, folderId);
+  });
+}
+
+// Oldest pin first, so pinning another finding never moves the tabs already there.
+function getPinnedFindingTabRecords() {
+  return getPinnedFindingRecords().reverse().filter(function(record) {
+    return isPinnedFindingShownHere(record.findingId);
+  });
+}
+
+// The library's copy, so edits show up straight away. A finding in a step that isn't in the library (yet)
+// uses the copy it was opened with.
+function getFindingTabRecord(findingId) {
+  var record = getFindingRecordById(findingId);
+  if (record) return record;
+  var opened = _openedFindingTabs.find(function(tab) { return tab.findingId === findingId; });
+  return (opened && opened.fallback) || null;
+}
+
+function openFindingTab(record) {
+  var findingId = String((record && record.findingId) || '').trim();
+  if (!findingId) return;
+  if (!_openedFindingTabs.some(function(tab) { return tab.findingId === findingId; })) {
+    _openedFindingTabs.push({ findingId: findingId, fallback: record, seen: false });
+  }
+  activateFindingTab(findingId); // a finding that already has a pinned tab just switches to it
+}
+
+function activateFindingTab(findingId) {
+  _activeFindingTab = findingId;
+  refreshFindingTabs();
+}
+
+function closeFindingTab(findingId) {
+  var index = _openedFindingTabs.findIndex(function(tab) { return tab.findingId === findingId; });
+  if (index < 0) return;
+  _openedFindingTabs.splice(index, 1);
+  if (_activeFindingTab === findingId) {
+    var neighbour = _openedFindingTabs[index] || _openedFindingTabs[index - 1];
+    _activeFindingTab = neighbour ? neighbour.findingId : FINDING_TAB_STEP;
+  }
+  refreshFindingTabs();
+}
+
+function closeAllOpenedFindingTabs() {
+  var activeIsOpened = _openedFindingTabs.some(function(tab) { return tab.findingId === _activeFindingTab; });
+  _openedFindingTabs = [];
+  if (activeIsOpened) _activeFindingTab = FINDING_TAB_STEP;
+  refreshFindingTabs();
+}
+
+// Safe to call often: it runs on every step render and whenever findings, pins or folders change, and
+// only redraws what is different.
+function refreshFindingTabs() {
+  var strip = document.getElementById('pattern-findings-tabs');
+  if (!strip) return;
+
+  // A new pattern starts on its own findings. Moving between steps leaves the tab being read alone.
+  if (_findingTabsPatternId !== selectedPatternId) {
+    _findingTabsPatternId = selectedPatternId;
+    _activeFindingTab = FINDING_TAB_STEP;
+  }
+
+  // Close tabs whose finding has been deleted.
+  _openedFindingTabs = _openedFindingTabs.filter(function(tab) {
+    if (getFindingRecordById(tab.findingId)) {
+      tab.seen = true;
+      return true;
+    }
+    return !(tab.seen && _notesSearchIndexReady);
+  });
+
+  var pinned = getPinnedFindingTabRecords();
+  var pinnedIds = pinned.map(function(record) { return record.findingId; });
+  _openedFindingTabs = _openedFindingTabs.filter(function(tab) { return pinnedIds.indexOf(tab.findingId) === -1; });
+
+  var activeIsOpen = _activeFindingTab === FINDING_TAB_STEP
+    || pinnedIds.indexOf(_activeFindingTab) !== -1
+    || _openedFindingTabs.some(function(tab) { return tab.findingId === _activeFindingTab; });
+  if (!activeIsOpen) {
+    // Unpinning the finding being read (or limiting it to other folders) must not take it away.
+    var activeRecord = getFindingRecordById(_activeFindingTab);
+    if (activeRecord) {
+      _openedFindingTabs.push({ findingId: _activeFindingTab, fallback: activeRecord, seen: true });
+    } else {
+      _activeFindingTab = FINDING_TAB_STEP;
+    }
+  }
+
+  renderFindingTabStrip(strip, pinned);
+  renderFindingTabPage();
+}
+
+// ── Rendering ────────────────────────────────────────────────
+function renderFindingTabStrip(strip, pinned) {
+  var tabs = [{ key: FINDING_TAB_STEP, title: 'This step' }];
+  pinned.forEach(function(record) {
+    tabs.push({ key: record.findingId, title: record.subsectionTitle || 'Finding', red: record.isRedFinding, pinned: true });
+  });
+  _openedFindingTabs.forEach(function(tab) {
+    var record = getFindingTabRecord(tab.findingId);
+    tabs.push({ key: tab.findingId, title: record.subsectionTitle || 'Finding', red: record.isRedFinding, closable: true });
+  });
+
+  var signature = JSON.stringify([_activeFindingTab, tabs]);
+  if (signature === _findingTabsSignature) return;
+  _findingTabsSignature = signature;
+
+  var hadFocus = strip.contains(document.activeElement);
+  var scrollLeft = strip.scrollLeft;
+  var scrollTop = strip.scrollTop;
+  strip.innerHTML = '';
+  tabs.forEach(function(tab) { strip.appendChild(buildFindingTab(tab)); });
+  strip.scrollLeft = scrollLeft;
+  strip.scrollTop = scrollTop;
+
+  var active = strip.querySelector('.finding-tab.is-active');
+  if (active) {
+    // Scrolls the strip only; scrollIntoView could also move the page.
+    var stripRect = strip.getBoundingClientRect();
+    var rect = active.getBoundingClientRect();
+    if (rect.left < stripRect.left) strip.scrollLeft -= stripRect.left - rect.left;
+    else if (rect.right > stripRect.right) strip.scrollLeft += rect.right - stripRect.right;
+    if (rect.top < stripRect.top) strip.scrollTop -= stripRect.top - rect.top;
+    else if (rect.bottom > stripRect.bottom) strip.scrollTop += rect.bottom - stripRect.bottom;
+    if (hadFocus) active.querySelector('.finding-tab-main').focus({ preventScroll: true });
+  }
+}
+
+function buildFindingTab(tab) {
+  var isActive = tab.key === _activeFindingTab;
+  var wrap = document.createElement('div');
+  wrap.className = 'finding-tab' + (isActive ? ' is-active' : '') + (tab.red ? ' is-red' : '') + (tab.pinned ? ' is-pinned' : '');
+  wrap.setAttribute('role', 'presentation');
+
+  var main = document.createElement('button');
+  main.type = 'button';
+  main.className = 'finding-tab-main';
+  main.setAttribute('role', 'tab');
+  main.setAttribute('aria-selected', String(isActive));
+  main.setAttribute('aria-controls', tab.key === FINDING_TAB_STEP ? 'pattern-findings-step-page' : 'pattern-findings-tab-page');
+  main.title = tab.title + (tab.pinned ? ' (pinned; right-click for folders)' : '');
+  if (tab.pinned) main.innerHTML = FINDING_PIN_ICON;
+  var label = document.createElement('span');
+  label.className = 'finding-tab-label';
+  label.textContent = tab.title;
+  main.appendChild(label);
+  main.addEventListener('click', function() { activateFindingTab(tab.key); });
+  wrap.appendChild(main);
+
+  if (tab.closable) {
+    var close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'finding-tab-close';
+    close.textContent = '✕';
+    close.title = 'Close tab';
+    close.setAttribute('aria-label', 'Close ' + tab.title);
+    close.addEventListener('click', function() { closeFindingTab(tab.key); });
+    wrap.appendChild(close);
+    wrap.addEventListener('mousedown', function(e) {
+      if (e.button === 1) e.preventDefault(); // no autoscroll on middle-click
+    });
+    wrap.addEventListener('auxclick', function(e) {
+      if (e.button === 1) closeFindingTab(tab.key);
+    });
+  }
+
+  if (tab.key !== FINDING_TAB_STEP) {
+    wrap.addEventListener('contextmenu', function(e) {
+      e.preventDefault();
+      openPatternListMenu(e.clientX, e.clientY, function() { return buildFindingTabMenuItems(tab.key); });
+    });
+  }
+  return wrap;
+}
+
+function renderFindingTabPage() {
+  var stepPage = document.getElementById('pattern-findings-step-page');
+  var page = document.getElementById('pattern-findings-tab-page');
+  if (!stepPage || !page) return;
+
+  var showStep = _activeFindingTab === FINDING_TAB_STEP;
+  stepPage.hidden = !showStep;
+  page.hidden = showStep;
+  syncTimedFullscreenFindingsHeader(); // Expand All only applies to this step's list
+  if (showStep) {
+    page.innerHTML = '';
+    _findingTabPageShown = null;
+    return;
+  }
+
+  var record = getFindingTabRecord(_activeFindingTab);
+  var links = record.links || [];
+  var canOpenLink = links.length > 0 && !links.some(function(link) { return link.patternId === selectedPatternId; });
+  var shown = _findingTabPageShown;
+  if (shown && shown.record === record && shown.canOpenLink === canOpenLink) return; // keeps scroll and selection
+
+  var scrollTop = shown && shown.record.findingId === record.findingId ? page.scrollTop : 0;
+  _findingTabPageShown = { record: record, canOpenLink: canOpenLink };
+  page.innerHTML = '';
+  page.appendChild(buildFindingTabHead(record, canOpenLink));
+
+  var body = document.createElement('div');
+  body.className = 'finding-tab-body step-subsection-content';
+  var content = record.isRedFinding ? stripFindingRedTextColor(record.content || []) : normaliseRichContent(record.content || []);
+  if (content.length) {
+    renderRichContent(body, content);
+  } else {
+    var empty = document.createElement('p');
+    empty.className = 'step-section-empty';
+    empty.textContent = 'No content yet.';
+    body.appendChild(empty);
+  }
+  page.appendChild(body);
+  page.scrollTop = scrollTop;
+}
+
+function buildFindingTabHead(record, canOpenLink) {
+  var title = record.subsectionTitle || 'Finding';
+  var head = document.createElement('div');
+  head.className = 'finding-tab-head' + (record.isRedFinding ? ' is-red' : '');
+
+  var titleEl = document.createElement('h4');
+  titleEl.className = 'finding-tab-title';
+  titleEl.textContent = title;
+  head.appendChild(titleEl);
+
+  var inLibrary = Boolean(getFindingRecordById(record.findingId));
+  if (inLibrary) {
+    var meta = document.createElement('p');
+    meta.className = 'finding-tab-meta';
+    meta.textContent = describeFindingLinks(record);
+    meta.title = buildFindingLinkDetails(record).join('\n');
+    head.appendChild(meta);
+  }
+
+  var actions = document.createElement('div');
+  actions.className = 'finding-tab-actions';
+
+  // Opens the Edit Finding window. Saving there updates this tab.
+  var editBtn = document.createElement('button');
+  editBtn.type = 'button';
+  editBtn.className = 'btn btn-accent btn-sm';
+  editBtn.textContent = 'Edit';
+  editBtn.setAttribute('aria-label', 'Edit ' + title);
+  editBtn.addEventListener('click', function() { openEditFindingModal(record); });
+  actions.appendChild(editBtn);
+
+  if (canOpenLink) {
+    var linkBtn = document.createElement('button');
+    linkBtn.type = 'button';
+    linkBtn.className = 'btn btn-ghost btn-sm';
+    linkBtn.textContent = 'Go to its pattern';
+    linkBtn.title = 'Open the search pattern step this finding belongs to';
+    linkBtn.addEventListener('click', function() {
+      var target = resolveFindingPreviewLink(record);
+      if (target) openPatternAtStepFromSearch(target.patternId, target.stepIndex);
+      else showToast('That search pattern step could not be found.', true);
+    });
+    actions.appendChild(linkBtn);
+  }
+
+  if (inLibrary) {
+    actions.appendChild(buildFindingFolderButton(record.findingId, title));
+    actions.appendChild(buildFindingPinButton(record.findingId, title));
+  }
+  head.appendChild(actions);
+  return head;
+}
+
+// ── Folders for pinned findings ──────────────────────────────
+// Shows which folders a pinned finding's tab appears in, and opens the menu to change them. Used in the
+// finding's tab and on its card in the Findings tab (the only way to reach a pin whose folders don't
+// include the open pattern). Hidden while the finding isn't pinned.
+function buildFindingFolderButton(findingId, title) {
+  var btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'finding-folder-btn';
+  btn.dataset.findingId = findingId;
+  btn.dataset.findingTitle = title || 'finding';
+  btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg><span></span>';
+  applyFindingFolderButtonState(btn);
+  btn.addEventListener('click', function(e) {
+    e.stopPropagation(); // the document-level click handler would immediately hide the menu again
+    var rect = btn.getBoundingClientRect();
+    openPatternListMenu(rect.left, rect.bottom + 4, function() { return buildPinnedFindingFolderMenuItems(findingId); });
+  });
+  return btn;
+}
+
+function applyFindingFolderButtonState(btn) {
+  var names = getPinnedFindingFolderIds(btn.dataset.findingId).map(function(folderId) {
+    return getPatternFolderById(folderId).name;
+  });
+  btn.hidden = !isFindingPinned(btn.dataset.findingId);
+  btn.querySelector('span').textContent = !names.length ? 'All patterns'
+    : (names.length === 1 ? names[0] : names.length + ' folders');
+  btn.title = names.length
+    ? 'This tab shows on patterns in: ' + names.join(', ')
+    : 'This tab shows on every pattern. Click to choose folders.';
+  btn.setAttribute('aria-label', 'Choose folders for ' + btn.dataset.findingTitle + '. ' + btn.title);
+}
+
+function buildPinnedFindingFolderMenuItems(findingId) {
+  if (!isFindingPinned(findingId)) return [{ heading: 'Pin this finding to choose folders' }];
+  var selected = getPinnedFindingFolderIds(findingId);
+  var items = [{ heading: 'Show this tab on' }, {
+    label: 'All patterns',
+    choice: true,
+    checked: !selected.length,
+    keepOpen: true,
+    onSelect: function() { return savePinnedFindingFolders(findingId, []); }
+  }];
+  if (_patternFolders.length) items.push({ divider: true }, { heading: 'Only patterns in' });
+  _patternFolders.forEach(function(folder) {
+    items.push({
+      label: folder.name,
+      choice: true,
+      checked: selected.indexOf(folder.id) !== -1,
+      keepOpen: true,
+      onSelect: function() {
+        var current = getPinnedFindingFolderIds(findingId); // may have changed since the menu was drawn
+        return savePinnedFindingFolders(findingId, current.indexOf(folder.id) === -1
+          ? current.concat([folder.id])
+          : current.filter(function(id) { return id !== folder.id; }));
+      }
+    });
+  });
+  items.push({ label: '+ New Folder…', keepOpen: true, onSelect: function() { return createPatternFolder(); } });
+  return items;
+}
+
+async function savePinnedFindingFolders(findingId, folderIds) {
+  if (!_notesSearchUid || !isFindingPinned(findingId)) return;
+  try {
+    await setPinnedFindingFolders(_notesSearchUid, findingId, folderIds);
+  } catch (err) {
+    console.error(err);
+    showToast('Failed to update the folders for this finding.', true);
+  }
+}
+
+// Right-click menu on a finding's tab.
+function buildFindingTabMenuItems(findingId) {
+  var record = getFindingTabRecord(findingId);
+  if (!record) return [{ heading: 'This finding is no longer available' }];
+
+  var pinned = isFindingPinned(findingId);
+  var opened = _openedFindingTabs.some(function(tab) { return tab.findingId === findingId; });
+  var items = [{ label: 'Edit Finding', onSelect: function() { openEditFindingModal(record); } }];
+  if (getFindingRecordById(findingId)) {
+    items.push({
+      label: pinned ? 'Unpin Finding' : 'Pin Finding',
+      onSelect: function() { return toggleFindingPinned({ findingId: findingId }); }
+    });
+  }
+  if (opened) {
+    items.push({ label: 'Close Tab', onSelect: function() { closeFindingTab(findingId); } });
+    if (_openedFindingTabs.length > 1) {
+      items.push({ label: 'Close All Unpinned Tabs', onSelect: closeAllOpenedFindingTabs });
+    }
+  }
+  if (pinned) items = items.concat([{ divider: true }], buildPinnedFindingFolderMenuItems(findingId));
+  return items;
+}
+
+// Called when findings, pins, folders or folder membership change.
+function refreshFindingTabsAndFolders() {
+  Array.prototype.forEach.call(document.querySelectorAll('.finding-folder-btn'), applyFindingFolderButtonState);
+  refreshFindingTabs();
+}

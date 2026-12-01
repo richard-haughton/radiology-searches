@@ -1607,6 +1607,7 @@ function renderCurrentStepFindings(pattern, step, stepIndex, stepsLength) {
   const displayStepIndex = Number.isInteger(stepIndex) && stepIndex >= 0 ? stepIndex : -1;
 
   contentEl.innerHTML = '';
+  refreshFindingTabs(); // which pinned tabs show depends on the open pattern
 
   if (!safeStep) {
     const empty = document.createElement('p');
@@ -1616,12 +1617,6 @@ function renderCurrentStepFindings(pattern, step, stepIndex, stepsLength) {
     updateFindingsExpandAllButton(null, -1);
     return;
   }
-
-  const pinnedGroup = document.createElement('div');
-  pinnedGroup.id = 'pattern-pinned-findings';
-  pinnedGroup.className = 'pattern-pinned-findings';
-  contentEl.appendChild(pinnedGroup);
-  renderPinnedFindingsGroup(pinnedGroup);
 
   const sections = normaliseStepSectionsSafe(safeStep.sections, safeStep.richContent || []);
   const findings = sections.dontMissPathology || [];
@@ -2522,17 +2517,14 @@ function renderNestedSubsections(container, content, stepIndex, stepsLength) {
     panel.appendChild(panelInner);
 
     btn.addEventListener('click', (e) => {
-      // Clicking the title opens the finding in the same preview window as
-      // the Findings tab; the chevron still expands it inline.
-      if (!(e.target && e.target.closest('.step-subsection-chevron'))
-        && typeof showFindingPreviewModal === 'function') {
-        const pattern = getSelectedPattern();
-        const step = pattern && (pattern.steps || [])[safeStepIndex];
-        const stepTitle = step ? getCleanStepTitle(step.stepTitle) : '';
-        showFindingPreviewModal({
-          title: entry.title || `Subsection ${idx + 1}`,
-          meta: ((pattern && pattern.name) || 'Pattern') + ' | Step ' + (safeStepIndex + 1) + (stepTitle ? ': ' + stepTitle : ''),
-          content: displayContent
+      // Clicking the title opens the finding in its own tab (findings-tabs.js); the chevron
+      // expands it inline. Loose content with no finding behind it can only expand.
+      if (entry.findingId && !(e.target && e.target.closest('.step-subsection-chevron'))) {
+        openFindingTab({
+          findingId: entry.findingId,
+          subsectionTitle: entry.title || '',
+          content: entry.content || [],
+          isRedFinding: Boolean(entry.isRedFinding)
         });
         return;
       }
@@ -2564,106 +2556,8 @@ function renderNestedSubsections(container, content, stepIndex, stepsLength) {
   });
 }
 
-// ── Pinned findings in the findings window ──────────────────
-// Pinned findings (see notes-search.js) stay at the top of the findings window on every step.
-const _pinnedFindingsOpen = new Set();
-
-function renderPinnedFindingsGroup(group) {
-  group.innerHTML = '';
-  const records = typeof getPinnedFindingRecords === 'function' ? getPinnedFindingRecords() : [];
-  group.style.display = records.length ? '' : 'none';
-  if (!records.length) return;
-
-  const heading = document.createElement('p');
-  heading.className = 'pattern-findings-group-label';
-  heading.textContent = 'Pinned';
-  group.appendChild(heading);
-
-  records.forEach(record => {
-    const findingId = record.findingId;
-    const title = record.subsectionTitle || 'Finding';
-    const isExpanded = _pinnedFindingsOpen.has(findingId);
-
-    const wrap = document.createElement('section');
-    wrap.className = 'step-subsection step-subsection-pinned';
-    if (record.isRedFinding) wrap.classList.add('step-subsection-red');
-
-    const header = document.createElement('div');
-    header.className = 'step-subsection-header';
-
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'step-subsection-toggle';
-    btn.setAttribute('aria-expanded', String(isExpanded));
-    const label = document.createElement('span');
-    label.textContent = title;
-    const chevron = document.createElement('span');
-    chevron.className = 'step-subsection-chevron';
-    chevron.setAttribute('aria-hidden', 'true');
-    chevron.textContent = isExpanded ? '▾' : '▸';
-    btn.appendChild(label);
-    btn.appendChild(chevron);
-
-    const panel = document.createElement('div');
-    panel.className = 'step-subsection-panel';
-    panel.style.display = isExpanded ? '' : 'none';
-
-    const panelInner = document.createElement('div');
-    panelInner.className = 'step-subsection-content';
-    const displayContent = record.isRedFinding
-      ? stripFindingRedTextColor(record.content || [])
-      : (record.content || []);
-    if (displayContent.length) {
-      renderRichContent(panelInner, displayContent);
-    } else {
-      const empty = document.createElement('p');
-      empty.className = 'step-section-empty';
-      empty.textContent = 'No content yet.';
-      panelInner.appendChild(empty);
-    }
-    panel.appendChild(panelInner);
-
-    btn.addEventListener('click', (e) => {
-      if (!e.target.closest('.step-subsection-chevron') && typeof openSearchResultPreview === 'function') {
-        openSearchResultPreview(record);
-        return;
-      }
-      const nextOpen = !_pinnedFindingsOpen.has(findingId);
-      if (nextOpen) _pinnedFindingsOpen.add(findingId);
-      else _pinnedFindingsOpen.delete(findingId);
-      btn.setAttribute('aria-expanded', String(nextOpen));
-      panel.style.display = nextOpen ? '' : 'none';
-      chevron.textContent = nextOpen ? '▾' : '▸';
-    });
-
-    header.appendChild(btn);
-    if (typeof buildFindingEditButton === 'function') {
-      header.appendChild(buildFindingEditButton(record));
-    }
-    header.appendChild(buildFindingPinButton(findingId, title));
-    wrap.appendChild(header);
-    wrap.appendChild(panel);
-    group.appendChild(wrap);
-  });
-
-  const stepLabel = document.createElement('p');
-  stepLabel.className = 'pattern-findings-group-label';
-  stepLabel.textContent = 'This step';
-  group.appendChild(stepLabel);
-}
-
-// Called when pins or finding content change. Only the pinned group is redrawn so an inline edit
-// open in this step's findings is never thrown away.
-function refreshPinnedFindingsInPatternView() {
-  const contentEl = document.getElementById('pattern-findings-content');
-  if (!contentEl) return;
-  const group = document.getElementById('pattern-pinned-findings');
-  if (group) renderPinnedFindingsGroup(group);
-  applyPatternFindingsSearch();
-}
-
 // ── Findings window search ──────────────────────────────────
-// Filters the rendered findings (pinned + this step) by title and content text. The query
+// Filters this step's rendered findings by title and content text. The query
 // survives step changes and re-renders, so it is re-applied after every findings render.
 function initPatternFindingsSearch() {
   const input = document.getElementById('pattern-findings-search-input');
@@ -2694,15 +2588,6 @@ function applyPatternFindingsSearch() {
     wrap.hidden = !visible;
     if (visible) matches += 1;
   });
-
-  // Hide the "Pinned" / "This step" labels when nothing under them matches.
-  const pinnedGroup = document.getElementById('pattern-pinned-findings');
-  if (pinnedGroup) {
-    const hasPinnedMatch = Array.from(pinnedGroup.querySelectorAll('.step-subsection')).some(el => !el.hidden);
-    pinnedGroup.querySelectorAll('.pattern-findings-group-label').forEach((label, index) => {
-      label.hidden = terms.length > 0 && index === 0 && !hasPinnedMatch;
-    });
-  }
 
   let empty = contentEl.querySelector('.pattern-findings-search-empty');
   if (!empty) {
@@ -3789,7 +3674,7 @@ function startTimedFullscreen() {
   openTimedFullscreen();
 }
 
-// Findings sheet: the same live #pattern-findings-content node is moved into the sheet while it is open
+// Findings sheet: the same live #pattern-findings-pages node (tabs and all) is moved into the sheet while it is open
 // (and back on close), so it keeps re-rendering per step and keeps its expand/collapse behaviour.
 var _timedFsFindingsOpen = false;
 
@@ -3799,16 +3684,18 @@ function syncTimedFullscreenFindingsHeader() {
   if (!source || !target) return;
   target.textContent = source.textContent;
   target.disabled = source.disabled;
+  target.hidden = _activeFindingTab !== FINDING_TAB_STEP; // it only acts on this step's list
 }
 
 function openTimedFullscreenFindings() {
   var overlay = document.getElementById('timed-fs');
+  var pages = document.getElementById('pattern-findings-pages');
   var content = document.getElementById('pattern-findings-content');
   var body = document.getElementById('timed-fs-findings-body');
-  if (!_timedFsOpen || _timedFsFindingsOpen || !overlay || !content || !body) return;
+  if (!_timedFsOpen || _timedFsFindingsOpen || !overlay || !pages || !content || !body) return;
 
   _timedFsFindingsOpen = true;
-  body.appendChild(content);
+  body.appendChild(pages);
   content.scrollTop = 0;
   overlay.classList.add('findings-open');
   document.getElementById('timed-fs-findings-handle').setAttribute('aria-expanded', 'true');
@@ -3820,9 +3707,9 @@ function closeTimedFullscreenFindings() {
   _timedFsFindingsOpen = false;
 
   var overlay = document.getElementById('timed-fs');
-  var content = document.getElementById('pattern-findings-content');
+  var pages = document.getElementById('pattern-findings-pages');
   var home = document.querySelector('#pattern-findings-panel .pattern-findings-body');
-  if (content && home) home.appendChild(content);
+  if (pages && home) home.appendChild(pages);
   if (overlay) overlay.classList.remove('findings-open');
   var handle = document.getElementById('timed-fs-findings-handle');
   if (handle) handle.setAttribute('aria-expanded', 'false');
