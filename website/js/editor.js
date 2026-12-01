@@ -757,6 +757,7 @@ function renderStepList() {
       _draggingStepIndex = i;
       saveActiveStepToState();
       li.classList.add('is-dragging');
+      startDragAutoScroll(list);
       if (e.dataTransfer) {
         e.dataTransfer.effectAllowed = 'move';
         e.dataTransfer.setData('text/plain', String(i));

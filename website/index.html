@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#125f49" />
   <title>Searches | Radiology Workflow Assistant</title>
   <meta name="description" content="Radiology workflow assistant — search patterns, study tracking, and medical calculations." />
-  <link rel="stylesheet" href="css/app.css?v=20261201a" />
+  <link rel="stylesheet" href="css/app.css?v=20261201c" />
   <!-- Apply saved theme before paint to avoid flash -->
   <script>(function(){var t=localStorage.getItem('theme');var d=t?t==='dark':window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches;if(d)document.documentElement.classList.add('dark');}());</script>
   <!-- Firebase v10 compat CDN -->
@@ -20,15 +20,16 @@
   <script src="js/ai.js?v=20260816g"></script>
   <script src="js/access.js?v=20261001b"></script>
   <script src="js/settings.js?v=20260816a"></script>
-  <script src="js/editor.js?v=20261117a"></script>
+  <script src="js/drag-scroll.js?v=20261201a"></script>
+  <script src="js/editor.js?v=20261201a"></script>
   <script src="js/calculations.js?v=20261001b"></script>
   <script src="js/study-log.js?v=20261002tz"></script>
   <script src="js/rvus.js?v=20261002rvu"></script>
   <script src="js/pattern-folders.js?v=20261201a"></script>
-  <script src="js/patterns.js?v=20261201a"></script>
+  <script src="js/patterns.js?v=20261201c"></script>
   <script src="js/share-patterns.js?v=20260605b"></script>
   <script src="js/notes-search.js?v=20261201a"></script>
-  <script src="js/findings-tabs.js?v=20261201a"></script>
+  <script src="js/findings-tabs.js?v=20261201b"></script>
   <script src="js/app.js?v=20261002rvu"></script>
 </head>
 <body>
@@ -143,12 +144,23 @@
               <span class="timer-label" id="timer-pattern-name"></span>
               <span class="timer-display" id="timer-display">0:00</span>
               <div class="timer-goal-control">
-                <label for="timer-mode-select" class="timer-goal-label">Mode</label>
-                <select id="timer-mode-select" class="timer-goal-input timer-goal-mode-input">
-                  <option value="walkthrough">Walkthrough</option>
-                  <option value="hover" title="Walkthrough where moving the mouse back onto the app shows the next step and the scroll wheel moves between steps">Hover/scroll</option>
-                  <option value="timed">Timed</option>
-                </select>
+                <span id="timer-mode-label" class="timer-goal-label timer-mode-label">Mode</span>
+                <div id="timer-mode" class="timer-mode">
+                  <button id="btn-timer-mode" class="timer-mode-btn" type="button" aria-labelledby="timer-mode-label timer-mode-summary" aria-expanded="false" aria-controls="timer-mode-menu">
+                    <span id="timer-mode-summary">Walkthrough</span>
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+                  </button>
+                  <div id="timer-mode-menu" class="timer-mode-menu" role="group" aria-labelledby="timer-mode-label" hidden>
+                    <label class="timer-mode-option" for="mode-hover-scroll">
+                      <input id="mode-hover-scroll" type="checkbox">
+                      <span><strong>Hover/scroll</strong><small>Returning the mouse shows the next step; scrolling moves between steps</small></span>
+                    </label>
+                    <label class="timer-mode-option" for="mode-timer">
+                      <input id="mode-timer" type="checkbox">
+                      <span><strong>Timer</strong><small>Show the clock and step goals, and move on when a goal is reached</small></span>
+                    </label>
+                  </div>
+                </div>
                 <label class="timer-voice-toggle" for="timer-voice-mode">
                   <input id="timer-voice-mode" type="checkbox">
                   <span>Voice</span>

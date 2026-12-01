@@ -88,6 +88,7 @@ function closeAllOpenedFindingTabs() {
 function refreshFindingTabs() {
   var strip = document.getElementById('pattern-findings-tabs');
   if (!strip) return;
+  bindFindingTabsWheel(strip);
 
   // A new pattern starts on its own findings. Moving between steps leaves the tab being read alone.
   if (_findingTabsPatternId !== selectedPatternId) {
@@ -125,6 +126,23 @@ function refreshFindingTabs() {
   renderFindingTabPage();
 }
 
+// The strip only scrolls sideways, so a vertical wheel over it is turned into sideways scrolling. Sideways
+// trackpad scrolls and pinch-zoom (which arrives as ctrl+wheel) are left to the browser.
+function handleFindingTabsWheel(e) {
+  var strip = e.currentTarget;
+  if (e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+  if (strip.scrollWidth <= strip.clientWidth) return;
+  e.preventDefault();
+  var unit = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? strip.clientWidth : 1); // lines / pages / pixels
+  strip.scrollLeft += e.deltaY * unit;
+}
+
+function bindFindingTabsWheel(strip) {
+  if (strip.dataset.wheelBound) return;
+  strip.dataset.wheelBound = 'true';
+  strip.addEventListener('wheel', handleFindingTabsWheel, { passive: false });
+}
+
 // ── Rendering ────────────────────────────────────────────────
 function renderFindingTabStrip(strip, pinned) {
   var tabs = [{ key: FINDING_TAB_STEP, title: 'This step' }];
@@ -142,21 +160,23 @@ function renderFindingTabStrip(strip, pinned) {
 
   var hadFocus = strip.contains(document.activeElement);
   var scrollLeft = strip.scrollLeft;
-  var scrollTop = strip.scrollTop;
   strip.innerHTML = '';
   tabs.forEach(function(tab) { strip.appendChild(buildFindingTab(tab)); });
   strip.scrollLeft = scrollLeft;
-  strip.scrollTop = scrollTop;
 
   var active = strip.querySelector('.finding-tab.is-active');
   if (active) {
     // Scrolls the strip only; scrollIntoView could also move the page.
     var stripRect = strip.getBoundingClientRect();
     var rect = active.getBoundingClientRect();
-    if (rect.left < stripRect.left) strip.scrollLeft -= stripRect.left - rect.left;
-    else if (rect.right > stripRect.right) strip.scrollLeft += rect.right - stripRect.right;
-    if (rect.top < stripRect.top) strip.scrollTop -= stripRect.top - rect.top;
-    else if (rect.bottom > stripRect.bottom) strip.scrollTop += rect.bottom - stripRect.bottom;
+    if (_activeFindingTab === FINDING_TAB_STEP) {
+      strip.scrollLeft = 0;
+    } else if (rect.left < stripRect.left) {
+      strip.scrollLeft -= stripRect.left - rect.left;
+    } else if (rect.right > stripRect.right) {
+      // Never past the tab's own start, e.g. while the window is too narrow to fit the whole tab.
+      strip.scrollLeft += Math.min(rect.right - stripRect.right, rect.left - stripRect.left);
+    }
     if (hadFocus) active.querySelector('.finding-tab-main').focus({ preventScroll: true });
   }
 }

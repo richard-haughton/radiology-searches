@@ -14,7 +14,7 @@ var timerGoalSeconds = null;
 var _timerMode = 'walkthrough';
 
 var _voiceModeEnabled = false;
-var _hoverNavEnabled = false;      // "Hover/scroll" mode: Walkthrough where re-entering the steps = next step, wheel = step up/down
+var _hoverNavEnabled = false;      // "Hover/scroll" option: mouse returning to the app = next step, wheel = step up/down
 var _voiceSpeed = 1;
 var _voiceVolume = 1;
 var _timerActiveStepKey = '';
@@ -55,7 +55,6 @@ var ACCORDION_MODE_STATE_KEY = 'patternStepAccordionMode';
 var SECTION_WITH_SUBSECTIONS_KEYS = ['dontMissPathology'];
 var STEP_SECTIONS_STATE_KEY = 'patternStepSectionsState';
 var INLINE_EDITOR_FONT_SIZE_KEY = 'patternInlineEditorFontSize';
-var TIMER_GOAL_MODE_STATE_KEY = 'patternTimerGoalMode';
 var TIMER_VOICE_MODE_STATE_KEY = 'patternTimerVoiceMode';
 var TIMER_VOICE_SPEED_STATE_KEY = 'patternTimerVoiceSpeed';
 var TIMER_VOICE_SPEED_MIN = 0.5;
@@ -158,14 +157,74 @@ function normaliseTimerMode(value) {
   return 'timed';
 }
 
-// "Hover/scroll" in the Mode dropdown is Walkthrough plus pointer stepping (no pacing, no auto-advance),
-// so internally it stays _timerMode 'walkthrough' with _hoverNavEnabled set.
-function getTimerModeSelectValue() {
-  return _timerMode === 'walkthrough' && _hoverNavEnabled ? 'hover' : _timerMode;
+// Walkthrough is the base behaviour; the Mode dropdown switches two independent options on top of it:
+// Hover/scroll (_hoverNavEnabled) and Timer (_timerMode 'timed': clock, step goals, auto-advance).
+function getModeSummary() {
+  var active = [];
+  if (_hoverNavEnabled) active.push('Hover/scroll');
+  if (_timerMode === 'timed') active.push('Timer');
+  return active.length ? active.join(' + ') : 'Walkthrough';
+}
+
+function setHoverNavEnabled(enabled) {
+  _hoverNavEnabled = Boolean(enabled);
+  resetHoverNavTracking();
+  syncTimerControlsFromState();
+  renderTimedFullscreen();
+  if (_hoverNavEnabled) showToast('Hover/scroll: move the mouse back onto the app for the next step; scroll to move between steps.');
+}
+
+function setTimerEnabled(enabled) {
+  _timerMode = enabled ? 'timed' : 'walkthrough';
+  _autoAdvancePaused = false;
+  // The clock also runs unseen in Walkthrough, so give the current step a full goal window instead of
+  // auto-advancing straight away.
+  if (enabled) _timerStepEnteredAtSeconds = timerSeconds;
+  const pattern = getSelectedPattern();
+  timerGoalSeconds = getCurrentStepGoalSeconds(pattern, _timerMode);
+  syncTimerControlsFromState();
+  document.querySelectorAll('.step-item-goal-display').forEach(el => { el.hidden = !enabled; });
+  renderStepTimeStatsForCurrentStep();
+  renderTotalGoalDisplay(pattern);
+  updateTimerDisplay();
+}
+
+function setModeMenuOpen(open) {
+  const button = document.getElementById('btn-timer-mode');
+  const menu = document.getElementById('timer-mode-menu');
+  if (!button || !menu) return;
+  menu.hidden = !open;
+  button.setAttribute('aria-expanded', String(open));
+}
+
+function initModeMenu() {
+  const root = document.getElementById('timer-mode');
+  const button = document.getElementById('btn-timer-mode');
+  const menu = document.getElementById('timer-mode-menu');
+
+  button.addEventListener('click', e => {
+    const open = menu.hidden;
+    setModeMenuOpen(open);
+    if (!open && e.detail > 0) button.blur(); // closed by mouse: hand the step shortcuts back
+  });
+  document.addEventListener('pointerdown', e => {
+    if (!root.contains(e.target)) setModeMenuOpen(false);
+  });
+  root.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || menu.hidden) return;
+    e.stopPropagation();
+    setModeMenuOpen(false);
+    button.focus();
+  });
+  root.addEventListener('focusout', e => {
+    if (e.relatedTarget && !root.contains(e.relatedTarget)) setModeMenuOpen(false);
+  });
+  document.getElementById('mode-hover-scroll').addEventListener('change', e => setHoverNavEnabled(e.target.checked));
+  document.getElementById('mode-timer').addEventListener('change', e => setTimerEnabled(e.target.checked));
 }
 
 function loadTimerPreferences() {
-  // Every app open starts in Walkthrough with Voice off, regardless of last session's choice.
+  // Every app open starts in plain Walkthrough (Hover/scroll, Timer and Voice off), regardless of last session's choice.
   _timerMode = 'walkthrough';
   _voiceModeEnabled = false;
   _hoverNavEnabled = false;
@@ -229,16 +288,18 @@ function getCurrentStepGoalSeconds(pattern, mode) {
 }
 
 function syncTimerControlsFromState() {
-  var modeSelect = document.getElementById('timer-mode-select');
+  var modeSummary = document.getElementById('timer-mode-summary');
+  var hoverToggle = document.getElementById('mode-hover-scroll');
+  var timerToggle = document.getElementById('mode-timer');
   var voiceToggle = document.getElementById('timer-voice-mode');
   var voiceSpeedInput = document.getElementById('timer-voice-speed');
   var voiceSpeedValue = document.getElementById('timer-voice-speed-value');
   var voiceVolumeInput = document.getElementById('timer-voice-volume');
   var voiceVolumeValue = document.getElementById('timer-voice-volume-value');
 
-  if (modeSelect) {
-    modeSelect.value = getTimerModeSelectValue();
-  }
+  if (modeSummary) modeSummary.textContent = getModeSummary();
+  if (hoverToggle) hoverToggle.checked = _hoverNavEnabled;
+  if (timerToggle) timerToggle.checked = _timerMode === 'timed';
   if (voiceToggle) {
     voiceToggle.checked = _voiceModeEnabled;
   }
@@ -721,23 +782,7 @@ function initPatterns(userId) {
     if (volumeValueEl) volumeValueEl.textContent = Math.round(_voiceVolume * 100) + '%';
     applyVoiceVolumeToPlayback();
   });
-  document.getElementById('timer-mode-select').addEventListener('change', e => {
-    const previousMode = _timerMode;
-    const selected = e.target && e.target.value;
-    _hoverNavEnabled = selected === 'hover';
-    _timerMode = _hoverNavEnabled ? 'walkthrough' : normaliseTimerMode(selected);
-    localStorage.setItem(TIMER_GOAL_MODE_STATE_KEY, _timerMode);
-    if (previousMode === 'timed' && _timerMode !== 'timed') {
-      _autoAdvancePaused = false;
-    }
-    const pattern = getSelectedPattern();
-    timerGoalSeconds = getCurrentStepGoalSeconds(pattern, _timerMode);
-    syncTimerControlsFromState();
-    renderStepTimeStatsForCurrentStep();
-    renderTotalGoalDisplay(pattern);
-    updateTimerDisplay();
-    if (_hoverNavEnabled) showToast('Hover/scroll: move the mouse back onto the app for the next step; scroll to move between steps.');
-  });
+  initModeMenu();
 
   document.getElementById('timer-voice-mode').addEventListener('change', e => {
     _voiceModeEnabled = Boolean(e.target && e.target.checked);
@@ -1421,13 +1466,12 @@ function renderCurrentStep(pattern) {
     header.appendChild(dragHandle);
     header.appendChild(toggle);
 
-    // Goal time is edited in the step's Edit window; it's shown read-only while walking through in Timed mode.
-    if (_timerMode === 'timed') {
-      const goalDisplay = document.createElement('span');
-      goalDisplay.className = 'step-item-goal-display';
-      goalDisplay.textContent = 'Goal ' + formatTimerClock(getEffectiveStepGoalSeconds(step));
-      header.appendChild(goalDisplay);
-    }
+    // Goal time is edited in the step's Edit window; it's shown read-only here while the Timer option is on.
+    const goalDisplay = document.createElement('span');
+    goalDisplay.className = 'step-item-goal-display';
+    goalDisplay.textContent = 'Goal ' + formatTimerClock(getEffectiveStepGoalSeconds(step));
+    goalDisplay.hidden = _timerMode !== 'timed';
+    header.appendChild(goalDisplay);
 
     const editStepBtn = document.createElement('button');
     editStepBtn.type = 'button';
@@ -1472,6 +1516,7 @@ function renderCurrentStep(pattern) {
       }
       _draggingPatternStepIndex = idx;
       item.classList.add('is-dragging');
+      startDragAutoScroll(document.getElementById('step-viewer'), document.getElementById('step-header'));
       if (e.dataTransfer) {
         e.dataTransfer.effectAllowed = 'move';
         e.dataTransfer.setData('text/plain', String(idx));
@@ -3349,6 +3394,7 @@ function maybeAutoAdvanceStep() {
 
   if (currentStepIndex >= steps.length - 1) return;
 
+  _lastAutoAdvanceAt = Date.now();
   navigateStep(1);
 }
 
@@ -3514,10 +3560,12 @@ function getTimedFullscreenHint(isWalkthrough) {
       ? 'Tap for next step \u00b7 \u2193 pause timer \u00b7 \u2190 \u2192 steps \u00b7 \u2191 findings'
       : 'Tap to hold \u00b7 \u2193 pause timer \u00b7 \u2190 \u2192 steps \u00b7 \u2191 findings';
   }
-  if (!isWalkthrough) return 'Click to hold \u00b7 Space or P to pause timer \u00b7 scroll or arrow keys for steps \u00b7 Esc to exit';
-  return _hoverNavEnabled
-    ? 'Move the mouse back here for the next step \u00b7 scroll or arrow keys for steps \u00b7 P to pause \u00b7 Esc to exit'
-    : 'Click or Space for next step \u00b7 scroll or arrow keys for steps \u00b7 P to pause \u00b7 Esc to exit';
+  var stepKeys = _hoverNavEnabled
+    ? 'Move the mouse back here for the next step \u00b7 scroll or arrow keys for steps'
+    : (isWalkthrough ? 'Click or Space for next step \u00b7 arrow keys for steps' : 'Arrow keys for steps');
+  return stepKeys + (isWalkthrough
+    ? ' \u00b7 P to pause \u00b7 Esc to exit'
+    : ' \u00b7 click to hold \u00b7 Space or P to pause timer \u00b7 Esc to exit');
 }
 
 // Today's study count and RVU, kept live by the study log subscription (study-log.js calls this too).
@@ -4067,17 +4115,18 @@ function initTimedFullscreen() {
   });
 }
 
-// ── Hover / scroll stepping (Walkthrough) ────────────────────
+// ── Hover / scroll stepping ──────────────────────────────────
 // For reading alongside another window (PACS): read the step, move the mouse off to work, and bringing
 // it back anywhere onto the app shows the next one. The pointer has to have been outside the browser
 // window for a moment so brushing the edge doesn't skip a step. The scroll wheel moves one step per
-// flick instead of scrolling. In full screen the wheel always steps (the desktop stand-in for a swipe);
-// hover still needs the Hover/scroll mode.
+// flick instead of scrolling. Both need the Hover/scroll option, in full screen too, and work with the
+// Timer option on or off.
 var HOVER_NAV_MIN_AWAY_MS = 300;
 var WHEEL_STEP_THRESHOLD_PX = 50;
 var WHEEL_GESTURE_GAP_MS = 200;
 var WHEEL_REPEAT_MS = 600;
 var _hoverNavLeftAt = 0;
+var _lastAutoAdvanceAt = 0;         // when the Timer last moved the step on by itself
 var _wheelNav = { accum: 0, lastEventAt: 0, lastFireAt: 0, firedInGesture: false, scrolledInGesture: false };
 
 function resetHoverNavTracking() {
@@ -4102,7 +4151,7 @@ function canStepFromPointer() {
 }
 
 function isHoverNavActive() {
-  return _hoverNavEnabled && _timerMode === 'walkthrough' && canStepFromPointer();
+  return _hoverNavEnabled && canStepFromPointer();
 }
 
 // "The mouse came back to the app" is detected from several signals, because no single browser event is
@@ -4130,6 +4179,7 @@ function handleHoverNavPointer(e) {
   _hoverNavLastPointer = { x: e.clientX, y: e.clientY, t: now };
 
   var returned = false;
+  var awaySince = _hoverNavLeftAt || (last ? last.t : now);
   if (_hoverNavLeftAt) {
     returned = now - _hoverNavLeftAt >= HOVER_NAV_MIN_AWAY_MS; // shorter trips are just grazing the edge
     _hoverNavLeftAt = 0;
@@ -4138,6 +4188,8 @@ function handleHoverNavPointer(e) {
   }
   if (!returned || now - _hoverNavLastAdvanceAt < HOVER_NAV_COOLDOWN_MS) return;
   if (!isHoverNavActive()) return;
+  if (_timerPaused || _autoAdvancePaused) return; // paused or holding this step — coming back to resume isn't "next"
+  if (_lastAutoAdvanceAt > awaySince) return;     // the Timer already moved on while away; show that step, don't skip it
   _hoverNavLastAdvanceAt = now;
   navigateStep(1);
 }
@@ -4157,9 +4209,9 @@ function bindHoverNavWindowEdges() {
   document.addEventListener('pointermove', handleHoverNavPointer, { passive: true });
 }
 
-function handleStepWheel(e, inFullscreen) {
+function handleStepWheel(e) {
   if (e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return; // pinch-zoom / sideways scroll
-  if (inFullscreen ? !canStepFromPointer() : !isHoverNavActive()) return;
+  if (!isHoverNavActive()) return;
   if (e.target.closest('.timed-fs-findings-sheet, .timed-fs-findings-handle')) return;
 
   var now = Date.now();
@@ -4206,12 +4258,12 @@ function initHoverScrollNav() {
 
   if (stepViewer) {
     stepViewer.addEventListener('wheel', function(e) {
-      if (!_timedFsOpen) handleStepWheel(e, false);
+      if (!_timedFsOpen) handleStepWheel(e);
     }, { passive: false });
   }
   if (overlay) {
     overlay.addEventListener('wheel', function(e) {
-      if (_timedFsOpen) handleStepWheel(e, true);
+      if (_timedFsOpen) handleStepWheel(e);
     }, { passive: false });
   }
 }
@@ -4625,6 +4677,7 @@ function handleKeydown(e) {
   // The pattern list and its folder controls keep their own arrow/Tab/Space behavior (the list used to be a
   // <select>, exempt above).
   if (e.target.closest && e.target.closest('#patterns-sidebar')) return;
+  if (e.target.closest && e.target.closest('#timer-mode')) return; // so does the Mode dropdown
 
   // Only when patterns panel is active
   const panel = document.getElementById('panel-patterns');

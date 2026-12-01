@@ -544,14 +544,15 @@ body {
   min-height: 0;
   height: auto;
 }
-/* Pinned tabs are always open, so the strip wraps to keep them all in view; past a few rows it scrolls. */
+/* One row however many tabs are open; it scrolls sideways (the mouse wheel too, see findings-tabs.js). */
 .pattern-findings-tabs {
   flex-shrink: 0;
   display: flex;
-  flex-wrap: wrap;
   gap: 6px;
-  max-height: 124px;
-  overflow: auto;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
   padding: 10px 16px 10px 18px;
   border-bottom: 1px solid var(--line);
 }
@@ -743,9 +744,51 @@ body {
   color: var(--timer-text);
   background: var(--timer-input-bg);
 }
-.timer-goal-mode-input {
-  width: 108px;
+.timer-mode { position: relative; }
+.timer-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 118px;
+  border: 1px solid var(--timer-input-border);
+  border-radius: var(--radius-sm);
+  padding: 4px 8px;
+  font-family: var(--font);
+  font-size: 0.84rem;
+  color: var(--timer-text);
+  background: var(--timer-input-bg);
+  cursor: pointer;
 }
+.timer-mode-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.timer-mode-btn svg { flex-shrink: 0; }
+.timer-mode-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 40;
+  width: 290px;
+  max-width: calc(100vw - 28px);
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  box-shadow: 0 10px 24px rgba(14, 44, 30, 0.2);
+}
+.timer-mode-menu[hidden],
+.step-item-goal-display[hidden] { display: none; }
+.timer-mode-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  cursor: pointer;
+}
+.timer-mode-option input { margin-top: 3px; flex-shrink: 0; accent-color: var(--timer-accent-1); }
+.timer-mode-option strong { display: block; font-size: 0.86rem; }
+.timer-mode-option small { display: block; font-size: 0.76rem; line-height: 1.35; color: var(--ink-soft); }
 .timer-voice-toggle {
   display: inline-flex;
   align-items: center;
@@ -3321,7 +3364,7 @@ html.timed-fs-open .modal-overlay { z-index: 950; } /* so does the Edit Finding 
 .timed-fs-findings-body { flex: 1; min-height: 0; overflow: hidden; }
 /* The overlay disables browser touch gestures so swipes reach our handlers; the findings list must still scroll */
 .timed-fs-findings-body .pattern-findings-search { display: none; }
-.timed-fs-findings-body .pattern-findings-tabs { padding: 8px 14px; touch-action: pan-x pan-y; }
+.timed-fs-findings-body .pattern-findings-tabs { padding: 8px 14px; touch-action: pan-x; }
 .timed-fs-findings-body .pattern-findings-content {
   overflow-y: auto; padding: 12px 14px 20px;
   touch-action: pan-y; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
@@ -3535,10 +3578,13 @@ html.timed-fs-open .modal-overlay { z-index: 950; } /* so does the Edit Finding 
   .timer-info { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .timer-label { display: none; } /* the picker bar right above already names the pattern */
   .timer-goal-control { display: contents; }
-  .timer-goal-label[for="timer-mode-select"] {
+  .timer-mode-label {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
   }
-  .timer-goal-mode-input { order: 1; flex: 1 1 0; min-width: 0; width: auto; }
+  .timer-mode { order: 1; flex: 1 1 0; min-width: 0; }
+  .timer-mode-btn { width: 100%; min-width: 0; min-height: 44px; border-radius: 10px; font-size: 16px; }
+  .timer-mode-option { min-height: 44px; }
+  .timer-mode-option input { width: 20px; height: 20px; margin-top: 0; }
   .timer-voice-toggle {
     order: 2; min-height: 44px; padding: 0 14px; gap: 8px;
     border: 1px solid var(--timer-ghost-border); border-radius: 999px;
@@ -3597,8 +3643,7 @@ html.timed-fs-open .modal-overlay { z-index: 950; } /* so does the Edit Finding 
     width: 44px; height: 44px; transform: rotate(-90deg);
   }
   .pattern-findings-content { padding: 12px 12px 16px; -webkit-overflow-scrolling: touch; }
-  /* One swipeable row of tabs, so they don't use up the drawer's height */
-  .pattern-findings-tabs { flex-wrap: nowrap; max-height: none; overflow-y: hidden; padding: 8px 12px; }
+  .pattern-findings-tabs { padding: 8px 12px; }
   .finding-tab-main { min-height: 40px; }
   .finding-tab-close { min-width: 40px; padding: 0; }
   .finding-folder-btn { min-height: 40px; }
