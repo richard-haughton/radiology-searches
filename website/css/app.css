@@ -790,17 +790,6 @@ body {
 .timer-mode-option input { margin-top: 3px; flex-shrink: 0; accent-color: var(--timer-accent-1); }
 .timer-mode-option strong { display: block; font-size: 0.86rem; }
 .timer-mode-option small { display: block; font-size: 0.76rem; line-height: 1.35; color: var(--ink-soft); }
-.timer-voice-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 0.78rem;
-  color: var(--timer-soft);
-  font-weight: 700;
-}
-.timer-voice-toggle input {
-  accent-color: var(--timer-accent-1);
-}
 .timer-voice-speed-control {
   display: inline-flex;
   align-items: center;
@@ -3130,6 +3119,9 @@ html.dark .subsection-row-toggle {
 .timer-fullscreen-btn[hidden] { display: none; }
 
 .timer-voice-tuning { display: contents; }
+/* Speed and volume only matter while Voice is on (this also overrides the phone layout below) */
+.timer-bar:not(.is-voice-on) .timer-voice-tuning,
+.timer-bar:not(.is-voice-on) .timer-options-toggle { display: none !important; }
 
 html.timed-fs-open,
 html.timed-fs-open body { overflow: hidden; overscroll-behavior: none; }
@@ -3574,7 +3566,7 @@ html.timed-fs-open .modal-overlay { z-index: 950; } /* so does the Edit Finding 
   .pattern-list-context-menu { z-index: 2200; }
   .pattern-list-context-menu-item { padding: 13px 14px; font-size: 1rem; }
 
-  /* Timer bar: [mode] [voice] [options] [clock] / full-screen / start · record · stop */
+  /* Timer bar: [mode] [voice options] [clock] / full-screen / start · record · stop */
   .timer-bar { flex-direction: column; align-items: stretch; gap: 10px; padding: 10px 14px; }
   .timer-info { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .timer-label { display: none; } /* the picker bar right above already names the pattern */
@@ -3586,12 +3578,6 @@ html.timed-fs-open .modal-overlay { z-index: 950; } /* so does the Edit Finding 
   .timer-mode-btn { width: 100%; min-width: 0; max-width: none; min-height: 44px; border-radius: 10px; font-size: 16px; }
   .timer-mode-option { min-height: 44px; }
   .timer-mode-option input { width: 20px; height: 20px; margin-top: 0; }
-  .timer-voice-toggle {
-    order: 2; min-height: 44px; padding: 0 14px; gap: 8px;
-    border: 1px solid var(--timer-ghost-border); border-radius: 999px;
-    background: var(--timer-ghost-bg); font-size: 0.9rem;
-  }
-  .timer-voice-toggle input { width: 20px; height: 20px; }
   .timer-options-toggle {
     order: 3; display: inline-flex; align-items: center; justify-content: center;
     width: 44px; height: 44px; padding: 0; flex-shrink: 0;

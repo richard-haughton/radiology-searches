@@ -159,13 +159,14 @@ function normaliseTimerMode(value) {
 }
 
 // Walkthrough is the base behaviour; the Mode dropdown switches independent options on top of it:
-// Hover/scroll (_hoverNavEnabled), Timer (_timerMode 'timed': clock and pace colors) and Auto-scroll
-// (_autoScrollEnabled). Step goals show with Timer or Auto-scroll.
+// Hover/scroll (_hoverNavEnabled), Timer (_timerMode 'timed': clock and pace colors), Auto-scroll
+// (_autoScrollEnabled) and Voice (_voiceModeEnabled). Step goals show with Timer or Auto-scroll.
 function getModeSummary() {
   var active = [];
   if (_hoverNavEnabled) active.push('Hover/scroll');
   if (_timerMode === 'timed') active.push('Timer');
   if (_autoScrollEnabled) active.push('Auto-scroll');
+  if (_voiceModeEnabled) active.push('Voice');
   return active.length ? active.join(' + ') : 'Walkthrough';
 }
 
@@ -246,7 +247,7 @@ function initModeMenu() {
 }
 
 function loadTimerPreferences() {
-  // Every app open starts in plain Walkthrough (every Mode option and Voice off), regardless of last session's choice.
+  // Every app open starts in plain Walkthrough (every Mode option off), regardless of last session's choice.
   _timerMode = 'walkthrough';
   _voiceModeEnabled = false;
   _hoverNavEnabled = false;
@@ -331,6 +332,8 @@ function syncTimerControlsFromState() {
   if (voiceToggle) {
     voiceToggle.checked = _voiceModeEnabled;
   }
+  var timerBar = document.getElementById('timer-bar');
+  if (timerBar) timerBar.classList.toggle('is-voice-on', _voiceModeEnabled); // shows the speed and volume controls
   if (voiceSpeedInput && document.activeElement !== voiceSpeedInput) {
     voiceSpeedInput.value = String(_voiceSpeed);
   }
@@ -816,6 +819,7 @@ function initPatterns(userId) {
   document.getElementById('timer-voice-mode').addEventListener('change', e => {
     _voiceModeEnabled = Boolean(e.target && e.target.checked);
     localStorage.setItem(TIMER_VOICE_MODE_STATE_KEY, _voiceModeEnabled ? '1' : '0');
+    syncTimerControlsFromState();
     if (!_voiceModeEnabled) {
       stopStepAnnouncementAudio();
       return;

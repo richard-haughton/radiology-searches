@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#125f49" />
   <title>Searches | Radiology Workflow Assistant</title>
   <meta name="description" content="Radiology workflow assistant — search patterns, study tracking, and medical calculations." />
-  <link rel="stylesheet" href="css/app.css?v=20261201d" />
+  <link rel="stylesheet" href="css/app.css?v=20261201e" />
   <!-- Apply saved theme before paint to avoid flash -->
   <script>(function(){var t=localStorage.getItem('theme');var d=t?t==='dark':window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches;if(d)document.documentElement.classList.add('dark');}());</script>
   <!-- Firebase v10 compat CDN -->
@@ -26,7 +26,7 @@
   <script src="js/study-log.js?v=20261002tz"></script>
   <script src="js/rvus.js?v=20261002rvu"></script>
   <script src="js/pattern-folders.js?v=20261201a"></script>
-  <script src="js/patterns.js?v=20261201d"></script>
+  <script src="js/patterns.js?v=20261201e"></script>
   <script src="js/share-patterns.js?v=20260605b"></script>
   <script src="js/notes-search.js?v=20261201a"></script>
   <script src="js/findings-tabs.js?v=20261201b"></script>
@@ -163,12 +163,12 @@
                       <input id="mode-auto-scroll" type="checkbox">
                       <span><strong>Auto-scroll</strong><small>Move to the next step when the step's goal time is up (1 minute if not set)</small></span>
                     </label>
+                    <label class="timer-mode-option" for="timer-voice-mode">
+                      <input id="timer-voice-mode" type="checkbox">
+                      <span><strong>Voice</strong><small>Say each step's name aloud; speed and volume appear in the bar</small></span>
+                    </label>
                   </div>
                 </div>
-                <label class="timer-voice-toggle" for="timer-voice-mode">
-                  <input id="timer-voice-mode" type="checkbox">
-                  <span>Voice</span>
-                </label>
                 <button id="btn-timer-options" class="timer-options-toggle" type="button" aria-label="Voice speed and volume" aria-expanded="false" aria-controls="timer-voice-tuning"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg></button>
                 <div id="timer-voice-tuning" class="timer-voice-tuning">
                   <div class="timer-voice-speed-control">
