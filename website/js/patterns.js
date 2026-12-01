@@ -15,6 +15,7 @@ var _timerMode = 'walkthrough';
 
 var _voiceModeEnabled = false;
 var _hoverNavEnabled = false;      // "Hover/scroll" option: mouse returning to the app = next step, wheel = step up/down
+var _autoScrollEnabled = false;    // "Auto-scroll" option: moves to the next step when the step's goal time is up
 var _voiceSpeed = 1;
 var _voiceVolume = 1;
 var _timerActiveStepKey = '';
@@ -157,13 +158,19 @@ function normaliseTimerMode(value) {
   return 'timed';
 }
 
-// Walkthrough is the base behaviour; the Mode dropdown switches two independent options on top of it:
-// Hover/scroll (_hoverNavEnabled) and Timer (_timerMode 'timed': clock, step goals, auto-advance).
+// Walkthrough is the base behaviour; the Mode dropdown switches independent options on top of it:
+// Hover/scroll (_hoverNavEnabled), Timer (_timerMode 'timed': clock and pace colors) and Auto-scroll
+// (_autoScrollEnabled). Step goals show with Timer or Auto-scroll.
 function getModeSummary() {
   var active = [];
   if (_hoverNavEnabled) active.push('Hover/scroll');
   if (_timerMode === 'timed') active.push('Timer');
+  if (_autoScrollEnabled) active.push('Auto-scroll');
   return active.length ? active.join(' + ') : 'Walkthrough';
+}
+
+function areStepGoalsShown() {
+  return _timerMode === 'timed' || _autoScrollEnabled;
 }
 
 function setHoverNavEnabled(enabled) {
@@ -176,16 +183,30 @@ function setHoverNavEnabled(enabled) {
 
 function setTimerEnabled(enabled) {
   _timerMode = enabled ? 'timed' : 'walkthrough';
+  // The clock also runs unseen in Walkthrough, so start the current step's goal window now rather than
+  // already over goal. If Auto-scroll is using that window, leave it alone.
+  if (enabled && !_autoScrollEnabled) _timerStepEnteredAtSeconds = timerSeconds;
+  timerGoalSeconds = getCurrentStepGoalSeconds(getSelectedPattern(), _timerMode);
+  refreshPacingDisplay();
+}
+
+function setAutoScrollEnabled(enabled) {
+  _autoScrollEnabled = Boolean(enabled);
   _autoAdvancePaused = false;
-  // The clock also runs unseen in Walkthrough, so give the current step a full goal window instead of
-  // auto-advancing straight away.
-  if (enabled) _timerStepEnteredAtSeconds = timerSeconds;
-  const pattern = getSelectedPattern();
-  timerGoalSeconds = getCurrentStepGoalSeconds(pattern, _timerMode);
+  if (_autoScrollEnabled) _timerStepEnteredAtSeconds = timerSeconds; // full goal window, not an instant step change
+  refreshPacingDisplay();
+  if (_autoScrollEnabled) {
+    showToast(timerRunning
+      ? 'Auto-scroll: moves to the next step when the goal time is up.' + (isTouchPrimaryDevice() ? '' : ' Space pauses it.')
+      : 'Auto-scroll is on. Press Start to begin.');
+  }
+}
+
+function refreshPacingDisplay() {
   syncTimerControlsFromState();
-  document.querySelectorAll('.step-item-goal-display').forEach(el => { el.hidden = !enabled; });
+  document.querySelectorAll('.step-item-goal-display').forEach(el => { el.hidden = !areStepGoalsShown(); });
   renderStepTimeStatsForCurrentStep();
-  renderTotalGoalDisplay(pattern);
+  renderTotalGoalDisplay(getSelectedPattern());
   updateTimerDisplay();
 }
 
@@ -221,13 +242,15 @@ function initModeMenu() {
   });
   document.getElementById('mode-hover-scroll').addEventListener('change', e => setHoverNavEnabled(e.target.checked));
   document.getElementById('mode-timer').addEventListener('change', e => setTimerEnabled(e.target.checked));
+  document.getElementById('mode-auto-scroll').addEventListener('change', e => setAutoScrollEnabled(e.target.checked));
 }
 
 function loadTimerPreferences() {
-  // Every app open starts in plain Walkthrough (Hover/scroll, Timer and Voice off), regardless of last session's choice.
+  // Every app open starts in plain Walkthrough (every Mode option and Voice off), regardless of last session's choice.
   _timerMode = 'walkthrough';
   _voiceModeEnabled = false;
   _hoverNavEnabled = false;
+  _autoScrollEnabled = false;
   _voiceSpeed = normaliseVoiceSpeed(localStorage.getItem(TIMER_VOICE_SPEED_STATE_KEY));
   _voiceVolume = normaliseVoiceVolume(localStorage.getItem(TIMER_VOICE_VOLUME_STATE_KEY));
 }
@@ -248,7 +271,7 @@ function normaliseVoiceVolume(value) {
 
 var STEP_GOAL_DEFAULT_SECONDS = 60;
 
-// Steps with no goal explicitly set default to 1 minute, so Timed mode pacing works out of the
+// Steps with no goal explicitly set default to 1 minute, so Timer and Auto-scroll pacing work out of the
 // box without per-step setup — this only affects the value used at runtime/display, it never
 // writes the default back into storage (an unset step stays unset until the user overrides it).
 function getEffectiveStepGoalSeconds(step) {
@@ -268,7 +291,7 @@ function renderTotalGoalDisplay(pattern) {
   if (!el) return;
 
   var steps = pattern && Array.isArray(pattern.steps) ? pattern.steps : [];
-  if (_timerMode !== 'timed' || !steps.length) {
+  if (!areStepGoalsShown() || !steps.length) {
     el.textContent = '';
     return;
   }
@@ -291,15 +314,20 @@ function syncTimerControlsFromState() {
   var modeSummary = document.getElementById('timer-mode-summary');
   var hoverToggle = document.getElementById('mode-hover-scroll');
   var timerToggle = document.getElementById('mode-timer');
+  var autoScrollToggle = document.getElementById('mode-auto-scroll');
   var voiceToggle = document.getElementById('timer-voice-mode');
   var voiceSpeedInput = document.getElementById('timer-voice-speed');
   var voiceSpeedValue = document.getElementById('timer-voice-speed-value');
   var voiceVolumeInput = document.getElementById('timer-voice-volume');
   var voiceVolumeValue = document.getElementById('timer-voice-volume-value');
 
-  if (modeSummary) modeSummary.textContent = getModeSummary();
+  if (modeSummary) {
+    modeSummary.textContent = getModeSummary();
+    modeSummary.title = modeSummary.textContent; // long combinations are cut off
+  }
   if (hoverToggle) hoverToggle.checked = _hoverNavEnabled;
   if (timerToggle) timerToggle.checked = _timerMode === 'timed';
+  if (autoScrollToggle) autoScrollToggle.checked = _autoScrollEnabled;
   if (voiceToggle) {
     voiceToggle.checked = _voiceModeEnabled;
   }
@@ -316,7 +344,7 @@ function syncTimerControlsFromState() {
     voiceVolumeValue.textContent = Math.round(_voiceVolume * 100) + '%';
   }
 
-  // Full screen works in both modes: Timed restarts the read from step 1 with pacing, Walkthrough
+  // Full screen works with any options: with Timer on it restarts the read from step 1 with pacing, Walkthrough
   // just carries on from the current step.
   var fullscreenBtn = document.getElementById('btn-timer-fullscreen');
   if (fullscreenBtn) {
@@ -696,10 +724,11 @@ function renderStepTimeStats(step) {
   // Walkthrough mode shows no running clock (see updateTimerDisplay) — only the historical average.
   if (!timerRunning || _timerMode === 'walkthrough') {
     el.textContent = avgText;
+    if (timerRunning && _autoAdvancePaused) el.textContent += (avgText ? ' · ' : '') + 'Auto-scroll paused';
     return;
   }
 
-  var pausedSuffix = (_timerPaused || (_timerMode === 'timed' && _autoAdvancePaused)) ? ' · paused' : '';
+  var pausedSuffix = (_timerPaused || _autoAdvancePaused) ? ' · paused' : '';
   var elapsed = Math.max(0, timerSeconds - _timerStepEnteredAtSeconds);
   el.innerHTML = '<span class="step-time-current">' + formatTimerClock(elapsed) + '</span>' + (avgText ? ' · ' + avgText : '') + pausedSuffix;
 }
@@ -716,7 +745,7 @@ function toggleAutoAdvancePause() {
     _timerStepEnteredAtSeconds = timerSeconds; // fresh full window for the current step on resume
   }
   renderStepTimeStatsForCurrentStep();
-  showToast(_autoAdvancePaused ? 'Auto-advance paused.' : 'Auto-advance resumed.');
+  showToast(_autoAdvancePaused ? 'Auto-scroll paused.' : 'Auto-scroll resumed.');
 }
 
 // ── Init ─────────────────────────────────────────────────────
@@ -1466,11 +1495,11 @@ function renderCurrentStep(pattern) {
     header.appendChild(dragHandle);
     header.appendChild(toggle);
 
-    // Goal time is edited in the step's Edit window; it's shown read-only here while the Timer option is on.
+    // Goal time is edited in the step's Edit window; it's shown read-only here while Timer or Auto-scroll is on.
     const goalDisplay = document.createElement('span');
     goalDisplay.className = 'step-item-goal-display';
     goalDisplay.textContent = 'Goal ' + formatTimerClock(getEffectiveStepGoalSeconds(step));
-    goalDisplay.hidden = _timerMode !== 'timed';
+    goalDisplay.hidden = !areStepGoalsShown();
     header.appendChild(goalDisplay);
 
     const editStepBtn = document.createElement('button');
@@ -3376,7 +3405,7 @@ function applyTimerGoalTheme() {
 
 function maybeAutoAdvanceStep() {
   if (!timerRunning) return;
-  if (_timerMode !== 'timed') return;
+  if (!_autoScrollEnabled) return;
   if (_autoAdvancePaused) return;
 
   var pattern = getSelectedPattern();
@@ -3500,7 +3529,7 @@ function renderTimedFullscreen() {
   document.getElementById('timed-fs-final').hidden = !isFinal;
   var hint = document.getElementById('timed-fs-hint');
   hint.hidden = isFinal;
-  hint.textContent = getTimedFullscreenHint(isWalkthrough);
+  hint.textContent = getTimedFullscreenHint();
   renderTimedFullscreenStats();
 }
 
@@ -3554,16 +3583,16 @@ function renderTimedFullscreenContent(steps, index) {
   if (hasContent) renderRichContent(container, chunks);
 }
 
-function getTimedFullscreenHint(isWalkthrough) {
+function getTimedFullscreenHint() {
   if (isTouchPrimaryDevice()) {
-    return isWalkthrough
+    return !_autoScrollEnabled
       ? 'Tap for next step \u00b7 \u2193 pause timer \u00b7 \u2190 \u2192 steps \u00b7 \u2191 findings'
       : 'Tap to hold \u00b7 \u2193 pause timer \u00b7 \u2190 \u2192 steps \u00b7 \u2191 findings';
   }
   var stepKeys = _hoverNavEnabled
     ? 'Move the mouse back here for the next step \u00b7 scroll or arrow keys for steps'
-    : (isWalkthrough ? 'Click or Space for next step \u00b7 arrow keys for steps' : 'Arrow keys for steps');
-  return stepKeys + (isWalkthrough
+    : (!_autoScrollEnabled ? 'Click or Space for next step \u00b7 arrow keys for steps' : 'Arrow keys for steps');
+  return stepKeys + (!_autoScrollEnabled
     ? ' \u00b7 P to pause \u00b7 Esc to exit'
     : ' \u00b7 click to hold \u00b7 Space or P to pause timer \u00b7 Esc to exit');
 }
@@ -4035,9 +4064,9 @@ function initTimedFullscreen() {
       closeTimedFullscreenFindings(); // tap outside the sheet dismisses it
       return;
     }
-    if (_timerMode !== 'walkthrough') toggleTimedFullscreenHold();
+    if (_autoScrollEnabled) toggleTimedFullscreenHold();
     else if (_timerPaused) resumeTimerClock(); // the pause screen is up — a tap picks the timer back up
-    else navigateStep(1); // nothing to hold without auto-advance — a tap moves on
+    else navigateStep(1); // nothing to hold without Auto-scroll — a tap moves on
   });
 
   overlay.addEventListener('touchstart', function(e) {
@@ -4119,14 +4148,14 @@ function initTimedFullscreen() {
 // For reading alongside another window (PACS): read the step, move the mouse off to work, and bringing
 // it back anywhere onto the app shows the next one. The pointer has to have been outside the browser
 // window for a moment so brushing the edge doesn't skip a step. The scroll wheel moves one step per
-// flick instead of scrolling. Both need the Hover/scroll option, in full screen too, and work with the
-// Timer option on or off.
+// flick instead of scrolling. Both need the Hover/scroll option, in full screen too, and work
+// alongside Timer and Auto-scroll.
 var HOVER_NAV_MIN_AWAY_MS = 300;
 var WHEEL_STEP_THRESHOLD_PX = 50;
 var WHEEL_GESTURE_GAP_MS = 200;
 var WHEEL_REPEAT_MS = 600;
 var _hoverNavLeftAt = 0;
-var _lastAutoAdvanceAt = 0;         // when the Timer last moved the step on by itself
+var _lastAutoAdvanceAt = 0;         // when Auto-scroll last moved to the next step
 var _wheelNav = { accum: 0, lastEventAt: 0, lastFireAt: 0, firedInGesture: false, scrolledInGesture: false };
 
 function resetHoverNavTracking() {
@@ -4189,7 +4218,7 @@ function handleHoverNavPointer(e) {
   if (!returned || now - _hoverNavLastAdvanceAt < HOVER_NAV_COOLDOWN_MS) return;
   if (!isHoverNavActive()) return;
   if (_timerPaused || _autoAdvancePaused) return; // paused or holding this step — coming back to resume isn't "next"
-  if (_lastAutoAdvanceAt > awaySince) return;     // the Timer already moved on while away; show that step, don't skip it
+  if (_lastAutoAdvanceAt > awaySince) return;     // Auto-scroll already moved on while away; show that step, don't skip it
   _hoverNavLastAdvanceAt = now;
   navigateStep(1);
 }
@@ -4698,9 +4727,9 @@ function handleKeydown(e) {
     }
     if (e.key === ' ') {
       e.preventDefault();
-      if (_timerMode === 'walkthrough' && _timerPaused) {
+      if (!_autoScrollEnabled && _timerPaused) {
         resumeTimerClock();
-      } else if (_timerMode === 'walkthrough') {
+      } else if (!_autoScrollEnabled) {
         var fsPattern = getSelectedPattern();
         var fsSteps = fsPattern && Array.isArray(fsPattern.steps) ? fsPattern.steps : [];
         if (currentStepIndex >= fsSteps.length - 1) finishAndRestartTimedFullscreen();
@@ -4728,7 +4757,7 @@ function handleKeydown(e) {
     const onFinalStep = steps.length > 0 && currentStepIndex >= steps.length - 1;
     if (onFinalStep) {
       autoRecordAndRestartPattern();
-    } else if (_timerMode === 'timed' && timerRunning) {
+    } else if (_autoScrollEnabled && timerRunning) {
       toggleAutoAdvancePause();
     } else {
       openRecordModal();

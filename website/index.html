@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#125f49" />
   <title>Searches | Radiology Workflow Assistant</title>
   <meta name="description" content="Radiology workflow assistant — search patterns, study tracking, and medical calculations." />
-  <link rel="stylesheet" href="css/app.css?v=20261201c" />
+  <link rel="stylesheet" href="css/app.css?v=20261201d" />
   <!-- Apply saved theme before paint to avoid flash -->
   <script>(function(){var t=localStorage.getItem('theme');var d=t?t==='dark':window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches;if(d)document.documentElement.classList.add('dark');}());</script>
   <!-- Firebase v10 compat CDN -->
@@ -26,7 +26,7 @@
   <script src="js/study-log.js?v=20261002tz"></script>
   <script src="js/rvus.js?v=20261002rvu"></script>
   <script src="js/pattern-folders.js?v=20261201a"></script>
-  <script src="js/patterns.js?v=20261201c"></script>
+  <script src="js/patterns.js?v=20261201d"></script>
   <script src="js/share-patterns.js?v=20260605b"></script>
   <script src="js/notes-search.js?v=20261201a"></script>
   <script src="js/findings-tabs.js?v=20261201b"></script>
@@ -157,7 +157,11 @@
                     </label>
                     <label class="timer-mode-option" for="mode-timer">
                       <input id="mode-timer" type="checkbox">
-                      <span><strong>Timer</strong><small>Show the clock and step goals, and move on when a goal is reached</small></span>
+                      <span><strong>Timer</strong><small>Show the clock, step goals and pace colors</small></span>
+                    </label>
+                    <label class="timer-mode-option" for="mode-auto-scroll">
+                      <input id="mode-auto-scroll" type="checkbox">
+                      <span><strong>Auto-scroll</strong><small>Move to the next step when the step's goal time is up (1 minute if not set)</small></span>
                     </label>
                   </div>
                 </div>

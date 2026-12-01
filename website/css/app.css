@@ -751,6 +751,7 @@ body {
   justify-content: space-between;
   gap: 6px;
   min-width: 118px;
+  max-width: 210px;
   border: 1px solid var(--timer-input-border);
   border-radius: var(--radius-sm);
   padding: 4px 8px;
@@ -3582,7 +3583,7 @@ html.timed-fs-open .modal-overlay { z-index: 950; } /* so does the Edit Finding 
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
   }
   .timer-mode { order: 1; flex: 1 1 0; min-width: 0; }
-  .timer-mode-btn { width: 100%; min-width: 0; min-height: 44px; border-radius: 10px; font-size: 16px; }
+  .timer-mode-btn { width: 100%; min-width: 0; max-width: none; min-height: 44px; border-radius: 10px; font-size: 16px; }
   .timer-mode-option { min-height: 44px; }
   .timer-mode-option input { width: 20px; height: 20px; margin-top: 0; }
   .timer-voice-toggle {
