@@ -9,9 +9,9 @@
 var FINDING_TAB_STEP = '';          // key of the "This step" tab; every other tab's key is its findingId
 var _activeFindingTab = FINDING_TAB_STEP;
 var _openedFindingTabs = [];        // [{ findingId, fallback, seen }] — see getFindingTabRecord
-var _findingTabsPatternId = null;   // pattern the tabs were last drawn for
+var _findingTabsStepKey = null;     // pattern and step the tabs were last drawn for
 var _findingTabsSignature = null;   // what the tab strip currently shows, so step changes don't redraw it
-var _findingTabPageShown = null;    // { record, canOpenLink } currently drawn in the tab page
+var _findingTabPageShown = null;    // { record, canOpenLink, closable } currently drawn in the tab page
 
 // ── Which tabs are open ──────────────────────────────────────
 function getFindingRecordById(findingId) {
@@ -90,9 +90,11 @@ function refreshFindingTabs() {
   if (!strip) return;
   bindFindingTabsWheel(strip);
 
-  // A new pattern starts on its own findings. Moving between steps leaves the tab being read alone.
-  if (_findingTabsPatternId !== selectedPatternId) {
-    _findingTabsPatternId = selectedPatternId;
+  // Moving to another step (or pattern) goes back to "This step", so the new step's findings show.
+  // Redraws of the same step (saves, pins, Expand All) leave the tab being read alone.
+  var stepKey = selectedPatternId + '::' + currentStepIndex;
+  if (_findingTabsStepKey !== stepKey) {
+    _findingTabsStepKey = stepKey;
     _activeFindingTab = FINDING_TAB_STEP;
   }
 
@@ -246,13 +248,16 @@ function renderFindingTabPage() {
   var record = getFindingTabRecord(_activeFindingTab);
   var links = record.links || [];
   var canOpenLink = links.length > 0 && !links.some(function(link) { return link.patternId === selectedPatternId; });
+  var closable = _openedFindingTabs.some(function(tab) { return tab.findingId === record.findingId; });
   var shown = _findingTabPageShown;
-  if (shown && shown.record === record && shown.canOpenLink === canOpenLink) return; // keeps scroll and selection
+  if (shown && shown.record === record && shown.canOpenLink === canOpenLink && shown.closable === closable) {
+    return; // keeps scroll and selection
+  }
 
   var scrollTop = shown && shown.record.findingId === record.findingId ? page.scrollTop : 0;
-  _findingTabPageShown = { record: record, canOpenLink: canOpenLink };
+  _findingTabPageShown = { record: record, canOpenLink: canOpenLink, closable: closable };
   page.innerHTML = '';
-  page.appendChild(buildFindingTabHead(record, canOpenLink));
+  page.appendChild(buildFindingTabHead(record, canOpenLink, closable));
 
   var body = document.createElement('div');
   body.className = 'finding-tab-body step-subsection-content';
@@ -269,10 +274,22 @@ function renderFindingTabPage() {
   page.scrollTop = scrollTop;
 }
 
-function buildFindingTabHead(record, canOpenLink) {
+function buildFindingTabHead(record, canOpenLink, closable) {
   var title = record.subsectionTitle || 'Finding';
   var head = document.createElement('div');
-  head.className = 'finding-tab-head' + (record.isRedFinding ? ' is-red' : '');
+  head.className = 'finding-tab-head' + (record.isRedFinding ? ' is-red' : '') + (closable ? ' is-closable' : '');
+
+  // Same as the ✕ on the tab. Pinned tabs can't be closed, only unpinned, so they have none.
+  if (closable) {
+    var close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'finding-tab-page-close';
+    close.textContent = '\u2715';
+    close.title = 'Close tab';
+    close.setAttribute('aria-label', 'Close ' + title);
+    close.addEventListener('click', function() { closeFindingTab(record.findingId); });
+    head.appendChild(close);
+  }
 
   var titleEl = document.createElement('h4');
   titleEl.className = 'finding-tab-title';
