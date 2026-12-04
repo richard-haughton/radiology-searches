@@ -63,8 +63,8 @@ function openFindingTab(record) {
   activateFindingTab(findingId); // a finding that already has a pinned tab just switches to it
 }
 
-// Clicking a finding in "This step" shows it in place of the list, with Back, Open in Tab and Open in
-// Window. The list keeps its scroll and search for when the reader goes back.
+// Clicking a finding in "This step" shows it in place of the list, with a Back button. Right-clicking it
+// (in the list or the view) opens it in a findings tab or a browser tab/window instead. The list keeps its scroll and search for when the reader goes back.
 function openStepFindingView(record) {
   var findingId = String((record && record.findingId) || '').trim();
   if (!findingId) return;
@@ -406,16 +406,6 @@ function buildFindingTabHead(record, canOpenLink, options) {
   editBtn.setAttribute('aria-label', 'Edit ' + title);
   actions.appendChild(editBtn);
 
-  if (options.inStep) {
-    actions.appendChild(buildFindingActionButton('Open in Tab', 'btn-ghost', 'Open this finding in its own tab in the findings window', function() {
-      _stepFindingView = null; // going back to This step then shows the list
-      openFindingTab(record);
-    }));
-  }
-  actions.appendChild(buildFindingActionButton('Open in Window', 'btn-ghost', 'Open this finding in a separate browser window', function() {
-    openFindingWindow(record);
-  }));
-
   if (canOpenLink) {
     actions.appendChild(buildFindingActionButton('Go to its pattern', 'btn-ghost', 'Open the search pattern step this finding belongs to', function() {
       var target = resolveFindingPreviewLink(record);
@@ -429,13 +419,38 @@ function buildFindingTabHead(record, canOpenLink, options) {
     actions.appendChild(buildFindingPinButton(record.findingId, title));
   }
   head.appendChild(actions);
+
+  // Right-click the title area to open the finding in a findings tab or a browser tab/window.
+  head.addEventListener('contextmenu', function(e) {
+    if (e.target.closest('button, a')) return;
+    e.preventDefault();
+    openPatternListMenu(e.clientX, e.clientY, function() {
+      return buildFindingOpenMenuItems(record, { findingsTab: options.inStep });
+    });
+  });
   return head;
 }
 
-// ── Findings in their own window ─────────────────────────────
-// A plain browser window showing one finding, styled like the app and kept up to date while this page is
+// "Open in…" items for a finding's right-click menu. findingsTab adds "Open in Findings Tab".
+function buildFindingOpenMenuItems(record, options) {
+  var items = [];
+  if (options && options.findingsTab) {
+    items.push({ label: 'Open in Findings Tab', onSelect: function() {
+      if (_stepFindingView && _stepFindingView.findingId === record.findingId) _stepFindingView = null;
+      openFindingTab(record);
+    } });
+  }
+  items.push(
+    { label: 'Open in Browser Tab', onSelect: function() { openFindingWindow(record, 'tab'); } },
+    { label: 'Open in Browser Window', onSelect: function() { openFindingWindow(record, 'window'); } }
+  );
+  return items;
+}
+
+// ── Findings in their own browser tab or window ─────────────
+// A plain browser tab or window (how: 'tab' or 'window') showing one finding, styled like the app and kept up to date while this page is
 // open: edits show there, light/dark follows the app, and a deleted finding says so.
-function openFindingWindow(record) {
+function openFindingWindow(record, how) {
   var findingId = String((record && record.findingId) || '').trim();
   if (!findingId) return;
   var entry = _findingWindows[findingId];
@@ -445,7 +460,7 @@ function openFindingWindow(record) {
   }
 
   var name = 'finding-' + findingId.replace(/[^\w-]/g, '_');
-  var win = window.open('', name, 'popup,width=560,height=720');
+  var win = how === 'tab' ? window.open('', name) : window.open('', name, 'popup,width=560,height=720');
   if (!win) {
     showToast('The new window was blocked. Allow pop-ups for this site and try again.', true);
     return;
@@ -616,8 +631,8 @@ function buildFindingTabMenuItems(findingId) {
   var opened = _openedFindingTabs.some(function(tab) { return tab.findingId === findingId; });
   var items = [
     { label: 'Edit Finding', onSelect: function() { openEditFindingModal(record); } },
-    { label: 'Open in New Window', onSelect: function() { openFindingWindow(record); } }
-  ];
+    { divider: true }
+  ].concat(buildFindingOpenMenuItems(record), [{ divider: true }]);
   if (getFindingRecordById(findingId)) {
     items.push({
       label: pinned ? 'Unpin Finding' : 'Pin Finding',
@@ -631,6 +646,7 @@ function buildFindingTabMenuItems(findingId) {
     }
   }
   if (pinned) items = items.concat([{ divider: true }], buildPinnedFindingFolderMenuItems(findingId));
+  while (items.length && items[items.length - 1].divider) items.pop();
   return items;
 }
 

@@ -2606,11 +2606,16 @@ function renderNestedSubsections(container, content, stepIndex, stepsLength) {
       btn.addEventListener('auxclick', (e) => {
         if (e.button === 1) openFindingTab(findingRecord);
       });
+      // Right-click: open in a findings tab, or a browser tab or window (findings-tabs.js).
+      btn.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        openPatternListMenu(e.clientX, e.clientY, () => buildFindingOpenMenuItems(findingRecord, { findingsTab: true }));
+      });
     }
 
     btn.addEventListener('click', (e) => {
-      // Clicking the title shows the finding inside This step, with buttons to open it in a tab or
-      // window (findings-tabs.js); Cmd/Ctrl-click opens a tab directly. The chevron expands it inline.
+      // Clicking the title shows the finding inside This step (findings-tabs.js); right-click offers a
+      // findings tab or a browser tab/window, and Cmd/Ctrl-click opens a findings tab directly. The chevron expands it inline.
       // Loose content with no finding behind it can only expand.
       if (findingRecord && !(e.target && e.target.closest('.step-subsection-chevron'))) {
         if (e.metaKey || e.ctrlKey) openFindingTab(findingRecord);
