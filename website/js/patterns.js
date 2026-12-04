@@ -2614,12 +2614,10 @@ function renderNestedSubsections(container, content, stepIndex, stepsLength) {
     }
 
     btn.addEventListener('click', (e) => {
-      // Clicking the title shows the finding inside This step (findings-tabs.js); right-click offers a
-      // findings tab or a browser tab/window, and Cmd/Ctrl-click opens a findings tab directly. The chevron expands it inline.
-      // Loose content with no finding behind it can only expand.
-      if (findingRecord && !(e.target && e.target.closest('.step-subsection-chevron'))) {
-        if (e.metaKey || e.ctrlKey) openFindingTab(findingRecord);
-        else openStepFindingView(findingRecord);
+      // Clicking the title drops the finding open right under it. Right-click offers a findings tab or a
+      // browser tab/window (findings-tabs.js); Cmd/Ctrl-click opens a findings tab directly.
+      if (findingRecord && (e.metaKey || e.ctrlKey)) {
+        openFindingTab(findingRecord);
         return;
       }
       const isOpen = btn.getAttribute('aria-expanded') === 'true';
@@ -3781,7 +3779,7 @@ function syncTimedFullscreenFindingsHeader() {
   if (!source || !target) return;
   target.textContent = source.textContent;
   target.disabled = source.disabled;
-  target.hidden = _activeFindingTab !== FINDING_TAB_STEP || Boolean(_stepFindingView); // it only acts on this step's list
+  target.hidden = _activeFindingTab !== FINDING_TAB_STEP; // it only acts on this step's list
 }
 
 function openTimedFullscreenFindings() {

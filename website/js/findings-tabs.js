@@ -12,8 +12,6 @@ var _openedFindingTabs = [];        // [{ findingId, fallback, seen }] — see g
 var _findingTabsStepKey = null;     // pattern and step the tabs were last drawn for
 var _findingTabsSignature = null;   // what the tab strip currently shows, so step changes don't redraw it
 var _findingTabPageShown = null;    // what is drawn in the tab page — see drawFindingPage
-var _stepFindingView = null;        // { findingId, fallback, seen, listScroll } — a finding opened inside "This step"
-var _stepFindingShown = null;       // what is drawn in the This step finding view
 var _findingWindows = {};           // findingId -> { win, fallback, seen, drawn } — findings opened in their own window
 
 // ── Which tabs are open ──────────────────────────────────────
@@ -63,34 +61,6 @@ function openFindingTab(record) {
   activateFindingTab(findingId); // a finding that already has a pinned tab just switches to it
 }
 
-// Clicking a finding in "This step" shows it in place of the list, with a Back button. Right-clicking it
-// (in the list or the view) opens it in a findings tab or a browser tab/window instead. The list keeps its scroll and search for when the reader goes back.
-function openStepFindingView(record) {
-  var findingId = String((record && record.findingId) || '').trim();
-  if (!findingId) return;
-  var list = document.getElementById('pattern-findings-content');
-  var listScroll = _stepFindingView ? _stepFindingView.listScroll : (list ? list.scrollTop : 0);
-  _stepFindingView = { findingId: findingId, fallback: record, seen: false, listScroll: listScroll };
-  _activeFindingTab = FINDING_TAB_STEP;
-  refreshFindingTabs();
-  var page = document.getElementById('pattern-findings-step-finding');
-  if (page) page.scrollTop = 0;
-}
-
-function closeStepFindingView() {
-  if (!_stepFindingView) return;
-  var listScroll = _stepFindingView.listScroll;
-  _stepFindingView = null;
-  refreshFindingTabs();
-  var list = document.getElementById('pattern-findings-content');
-  if (list) list.scrollTop = listScroll || 0;
-}
-
-function getStepFindingViewRecord() {
-  if (!_stepFindingView) return null;
-  return getFindingRecordById(_stepFindingView.findingId) || _stepFindingView.fallback || null;
-}
-
 function activateFindingTab(findingId) {
   _activeFindingTab = findingId;
   refreshFindingTabs();
@@ -127,7 +97,6 @@ function refreshFindingTabs() {
   if (_findingTabsStepKey !== stepKey) {
     _findingTabsStepKey = stepKey;
     _activeFindingTab = FINDING_TAB_STEP;
-    _stepFindingView = null;
   }
 
   // Close tabs whose finding has been deleted.
@@ -138,7 +107,6 @@ function refreshFindingTabs() {
     }
     return !(tab.seen && _notesSearchIndexReady);
   });
-  if (_stepFindingView && !keepFindingWhileItExists(_stepFindingView)) _stepFindingView = null;
 
   var pinned = getPinnedFindingTabRecords();
   var pinnedIds = pinned.map(function(record) { return record.findingId; });
@@ -282,7 +250,6 @@ function renderFindingTabPage() {
   var showStep = _activeFindingTab === FINDING_TAB_STEP;
   stepPage.hidden = !showStep;
   page.hidden = showStep;
-  renderStepFindingView();
   syncTimedFullscreenFindingsHeader(); // Expand All only applies to this step's list
   if (showStep) {
     page.innerHTML = '';
@@ -292,29 +259,10 @@ function renderFindingTabPage() {
 
   var record = getFindingTabRecord(_activeFindingTab);
   var closable = _openedFindingTabs.some(function(tab) { return tab.findingId === record.findingId; });
-  _findingTabPageShown = drawFindingPage(page, record, { inStep: false, closable: closable }, _findingTabPageShown);
+  _findingTabPageShown = drawFindingPage(page, record, { closable: closable }, _findingTabPageShown);
 }
 
-// The finding opened inside "This step" replaces the search box and list until Back is pressed.
-function renderStepFindingView() {
-  var page = document.getElementById('pattern-findings-step-finding');
-  var list = document.getElementById('pattern-findings-content');
-  var search = document.querySelector('#pattern-findings-step-page .pattern-findings-search');
-  if (!page || !list) return;
-
-  var record = getStepFindingViewRecord();
-  page.hidden = !record;
-  list.hidden = Boolean(record);
-  if (search) search.hidden = Boolean(record);
-  if (!record) {
-    page.innerHTML = '';
-    _stepFindingShown = null;
-    return;
-  }
-  _stepFindingShown = drawFindingPage(page, record, { inStep: true, closable: false }, _stepFindingShown);
-}
-
-// Draws one finding into a page: the tab page, or the view inside "This step". Returns what was drawn;
+// Draws one finding into the tab page. Returns what was drawn;
 // passing that back in skips redrawing when nothing changed, which keeps scroll and selection.
 function drawFindingPage(page, record, options, shown) {
   var links = record.links || [];
@@ -362,15 +310,6 @@ function buildFindingTabHead(record, canOpenLink, options) {
   var head = document.createElement('div');
   head.className = 'finding-tab-head' + (record.isRedFinding ? ' is-red' : '') + (closable ? ' is-closable' : '');
 
-  if (options.inStep) {
-    var back = document.createElement('button');
-    back.type = 'button';
-    back.className = 'finding-step-back';
-    back.textContent = '← This step’s findings';
-    back.title = 'Back to this step’s list of findings';
-    back.addEventListener('click', closeStepFindingView);
-    head.appendChild(back);
-  }
 
   // Same as the ✕ on the tab. Pinned tabs can't be closed, only unpinned, so they have none.
   if (closable) {
@@ -425,7 +364,7 @@ function buildFindingTabHead(record, canOpenLink, options) {
     if (e.target.closest('button, a')) return;
     e.preventDefault();
     openPatternListMenu(e.clientX, e.clientY, function() {
-      return buildFindingOpenMenuItems(record, { findingsTab: options.inStep });
+      return buildFindingOpenMenuItems(record);
     });
   });
   return head;
@@ -436,7 +375,6 @@ function buildFindingOpenMenuItems(record, options) {
   var items = [];
   if (options && options.findingsTab) {
     items.push({ label: 'Open in Findings Tab', onSelect: function() {
-      if (_stepFindingView && _stepFindingView.findingId === record.findingId) _stepFindingView = null;
       openFindingTab(record);
     } });
   }
