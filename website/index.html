@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#125f49" />
   <title>Searches | Radiology Workflow Assistant</title>
   <meta name="description" content="Radiology workflow assistant — search patterns, study tracking, and medical calculations." />
-  <link rel="stylesheet" href="css/app.css?v=20261203a" />
+  <link rel="stylesheet" href="css/app.css?v=20261204a" />
   <!-- Apply saved theme before paint to avoid flash -->
   <script>(function(){var t=localStorage.getItem('theme');var d=t?t==='dark':window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches;if(d)document.documentElement.classList.add('dark');}());</script>
   <!-- Firebase v10 compat CDN -->
@@ -26,10 +26,10 @@
   <script src="js/study-log.js?v=20261002tz"></script>
   <script src="js/rvus.js?v=20261002rvu"></script>
   <script src="js/pattern-folders.js?v=20261201a"></script>
-  <script src="js/patterns.js?v=20261201e"></script>
+  <script src="js/patterns.js?v=20261204a"></script>
   <script src="js/share-patterns.js?v=20260605b"></script>
   <script src="js/notes-search.js?v=20261201a"></script>
-  <script src="js/findings-tabs.js?v=20261203a"></script>
+  <script src="js/findings-tabs.js?v=20261204a"></script>
   <script src="js/app.js?v=20261002rvu"></script>
 </head>
 <body>
@@ -235,6 +235,7 @@
                     <input id="pattern-findings-search-input" type="search" class="form-input" placeholder="Search this step’s findings…" aria-label="Search this step's findings" autocomplete="off" spellcheck="false">
                   </div>
                   <div id="pattern-findings-content" class="pattern-findings-content step-content" aria-live="polite"></div>
+                  <div id="pattern-findings-step-finding" class="pattern-findings-content" aria-label="Finding" hidden></div>
                 </div>
                 <div id="pattern-findings-tab-page" class="pattern-findings-content" role="tabpanel" aria-label="Finding" hidden></div>
               </div>

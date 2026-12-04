@@ -2594,16 +2594,27 @@ function renderNestedSubsections(container, content, stepIndex, stepsLength) {
 
     panel.appendChild(panelInner);
 
+    const findingRecord = entry.findingId ? {
+      findingId: entry.findingId,
+      subsectionTitle: entry.title || '',
+      content: entry.content || [],
+      isRedFinding: Boolean(entry.isRedFinding)
+    } : null;
+    if (findingRecord) {
+      // Middle-click opens the finding straight into its own tab.
+      btn.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
+      btn.addEventListener('auxclick', (e) => {
+        if (e.button === 1) openFindingTab(findingRecord);
+      });
+    }
+
     btn.addEventListener('click', (e) => {
-      // Clicking the title opens the finding in its own tab (findings-tabs.js); the chevron
-      // expands it inline. Loose content with no finding behind it can only expand.
-      if (entry.findingId && !(e.target && e.target.closest('.step-subsection-chevron'))) {
-        openFindingTab({
-          findingId: entry.findingId,
-          subsectionTitle: entry.title || '',
-          content: entry.content || [],
-          isRedFinding: Boolean(entry.isRedFinding)
-        });
+      // Clicking the title shows the finding inside This step, with buttons to open it in a tab or
+      // window (findings-tabs.js); Cmd/Ctrl-click opens a tab directly. The chevron expands it inline.
+      // Loose content with no finding behind it can only expand.
+      if (findingRecord && !(e.target && e.target.closest('.step-subsection-chevron'))) {
+        if (e.metaKey || e.ctrlKey) openFindingTab(findingRecord);
+        else openStepFindingView(findingRecord);
         return;
       }
       const isOpen = btn.getAttribute('aria-expanded') === 'true';
@@ -3765,7 +3776,7 @@ function syncTimedFullscreenFindingsHeader() {
   if (!source || !target) return;
   target.textContent = source.textContent;
   target.disabled = source.disabled;
-  target.hidden = _activeFindingTab !== FINDING_TAB_STEP; // it only acts on this step's list
+  target.hidden = _activeFindingTab !== FINDING_TAB_STEP || Boolean(_stepFindingView); // it only acts on this step's list
 }
 
 function openTimedFullscreenFindings() {

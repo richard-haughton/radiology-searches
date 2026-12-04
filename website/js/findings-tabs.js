@@ -11,7 +11,10 @@ var _activeFindingTab = FINDING_TAB_STEP;
 var _openedFindingTabs = [];        // [{ findingId, fallback, seen }] — see getFindingTabRecord
 var _findingTabsStepKey = null;     // pattern and step the tabs were last drawn for
 var _findingTabsSignature = null;   // what the tab strip currently shows, so step changes don't redraw it
-var _findingTabPageShown = null;    // { record, canOpenLink, closable } currently drawn in the tab page
+var _findingTabPageShown = null;    // what is drawn in the tab page — see drawFindingPage
+var _stepFindingView = null;        // { findingId, fallback, seen, listScroll } — a finding opened inside "This step"
+var _stepFindingShown = null;       // what is drawn in the This step finding view
+var _findingWindows = {};           // findingId -> { win, fallback, seen, drawn } — findings opened in their own window
 
 // ── Which tabs are open ──────────────────────────────────────
 function getFindingRecordById(findingId) {
@@ -60,6 +63,34 @@ function openFindingTab(record) {
   activateFindingTab(findingId); // a finding that already has a pinned tab just switches to it
 }
 
+// Clicking a finding in "This step" shows it in place of the list, with Back, Open in Tab and Open in
+// Window. The list keeps its scroll and search for when the reader goes back.
+function openStepFindingView(record) {
+  var findingId = String((record && record.findingId) || '').trim();
+  if (!findingId) return;
+  var list = document.getElementById('pattern-findings-content');
+  var listScroll = _stepFindingView ? _stepFindingView.listScroll : (list ? list.scrollTop : 0);
+  _stepFindingView = { findingId: findingId, fallback: record, seen: false, listScroll: listScroll };
+  _activeFindingTab = FINDING_TAB_STEP;
+  refreshFindingTabs();
+  var page = document.getElementById('pattern-findings-step-finding');
+  if (page) page.scrollTop = 0;
+}
+
+function closeStepFindingView() {
+  if (!_stepFindingView) return;
+  var listScroll = _stepFindingView.listScroll;
+  _stepFindingView = null;
+  refreshFindingTabs();
+  var list = document.getElementById('pattern-findings-content');
+  if (list) list.scrollTop = listScroll || 0;
+}
+
+function getStepFindingViewRecord() {
+  if (!_stepFindingView) return null;
+  return getFindingRecordById(_stepFindingView.findingId) || _stepFindingView.fallback || null;
+}
+
 function activateFindingTab(findingId) {
   _activeFindingTab = findingId;
   refreshFindingTabs();
@@ -96,6 +127,7 @@ function refreshFindingTabs() {
   if (_findingTabsStepKey !== stepKey) {
     _findingTabsStepKey = stepKey;
     _activeFindingTab = FINDING_TAB_STEP;
+    _stepFindingView = null;
   }
 
   // Close tabs whose finding has been deleted.
@@ -106,6 +138,7 @@ function refreshFindingTabs() {
     }
     return !(tab.seen && _notesSearchIndexReady);
   });
+  if (_stepFindingView && !keepFindingWhileItExists(_stepFindingView)) _stepFindingView = null;
 
   var pinned = getPinnedFindingTabRecords();
   var pinnedIds = pinned.map(function(record) { return record.findingId; });
@@ -126,6 +159,17 @@ function refreshFindingTabs() {
 
   renderFindingTabStrip(strip, pinned);
   renderFindingTabPage();
+  refreshFindingWindows();
+}
+
+// A finding opened from a step may not be in the library yet. Once it has been seen there, it disappearing
+// means it was deleted.
+function keepFindingWhileItExists(entry) {
+  if (getFindingRecordById(entry.findingId)) {
+    entry.seen = true;
+    return true;
+  }
+  return !(entry.seen && _notesSearchIndexReady);
 }
 
 // The strip only scrolls sideways, so a vertical wheel over it is turned into sideways scrolling. Sideways
@@ -238,6 +282,7 @@ function renderFindingTabPage() {
   var showStep = _activeFindingTab === FINDING_TAB_STEP;
   stepPage.hidden = !showStep;
   page.hidden = showStep;
+  renderStepFindingView();
   syncTimedFullscreenFindingsHeader(); // Expand All only applies to this step's list
   if (showStep) {
     page.innerHTML = '';
@@ -246,45 +291,93 @@ function renderFindingTabPage() {
   }
 
   var record = getFindingTabRecord(_activeFindingTab);
+  var closable = _openedFindingTabs.some(function(tab) { return tab.findingId === record.findingId; });
+  _findingTabPageShown = drawFindingPage(page, record, { inStep: false, closable: closable }, _findingTabPageShown);
+}
+
+// The finding opened inside "This step" replaces the search box and list until Back is pressed.
+function renderStepFindingView() {
+  var page = document.getElementById('pattern-findings-step-finding');
+  var list = document.getElementById('pattern-findings-content');
+  var search = document.querySelector('#pattern-findings-step-page .pattern-findings-search');
+  if (!page || !list) return;
+
+  var record = getStepFindingViewRecord();
+  page.hidden = !record;
+  list.hidden = Boolean(record);
+  if (search) search.hidden = Boolean(record);
+  if (!record) {
+    page.innerHTML = '';
+    _stepFindingShown = null;
+    return;
+  }
+  _stepFindingShown = drawFindingPage(page, record, { inStep: true, closable: false }, _stepFindingShown);
+}
+
+// Draws one finding into a page: the tab page, or the view inside "This step". Returns what was drawn;
+// passing that back in skips redrawing when nothing changed, which keeps scroll and selection.
+function drawFindingPage(page, record, options, shown) {
   var links = record.links || [];
   var canOpenLink = links.length > 0 && !links.some(function(link) { return link.patternId === selectedPatternId; });
-  var closable = _openedFindingTabs.some(function(tab) { return tab.findingId === record.findingId; });
-  var shown = _findingTabPageShown;
-  if (shown && shown.record === record && shown.canOpenLink === canOpenLink && shown.closable === closable) {
-    return; // keeps scroll and selection
+  if (shown && shown.record === record && shown.canOpenLink === canOpenLink && shown.closable === options.closable) {
+    return shown;
   }
 
   var scrollTop = shown && shown.record.findingId === record.findingId ? page.scrollTop : 0;
-  _findingTabPageShown = { record: record, canOpenLink: canOpenLink, closable: closable };
   page.innerHTML = '';
-  page.appendChild(buildFindingTabHead(record, canOpenLink, closable));
+  page.appendChild(buildFindingTabHead(record, canOpenLink, options));
+  page.appendChild(buildFindingBody(record, document));
+  page.scrollTop = scrollTop;
+  return { record: record, canOpenLink: canOpenLink, closable: options.closable };
+}
 
-  var body = document.createElement('div');
+function buildFindingBody(record, doc) {
+  var body = doc.createElement('div');
   body.className = 'finding-tab-body step-subsection-content';
   var content = record.isRedFinding ? stripFindingRedTextColor(record.content || []) : normaliseRichContent(record.content || []);
   if (content.length) {
     renderRichContent(body, content);
   } else {
-    var empty = document.createElement('p');
+    var empty = doc.createElement('p');
     empty.className = 'step-section-empty';
     empty.textContent = 'No content yet.';
     body.appendChild(empty);
   }
-  page.appendChild(body);
-  page.scrollTop = scrollTop;
+  return body;
 }
 
-function buildFindingTabHead(record, canOpenLink, closable) {
+function buildFindingActionButton(label, className, title, onClick) {
+  var btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'btn btn-sm ' + className;
+  btn.textContent = label;
+  if (title) btn.title = title;
+  btn.addEventListener('click', onClick);
+  return btn;
+}
+
+function buildFindingTabHead(record, canOpenLink, options) {
   var title = record.subsectionTitle || 'Finding';
+  var closable = options.closable;
   var head = document.createElement('div');
   head.className = 'finding-tab-head' + (record.isRedFinding ? ' is-red' : '') + (closable ? ' is-closable' : '');
+
+  if (options.inStep) {
+    var back = document.createElement('button');
+    back.type = 'button';
+    back.className = 'finding-step-back';
+    back.textContent = '← This step’s findings';
+    back.title = 'Back to this step’s list of findings';
+    back.addEventListener('click', closeStepFindingView);
+    head.appendChild(back);
+  }
 
   // Same as the ✕ on the tab. Pinned tabs can't be closed, only unpinned, so they have none.
   if (closable) {
     var close = document.createElement('button');
     close.type = 'button';
     close.className = 'finding-tab-page-close';
-    close.textContent = '\u2715';
+    close.textContent = '✕';
     close.title = 'Close tab';
     close.setAttribute('aria-label', 'Close ' + title);
     close.addEventListener('click', function() { closeFindingTab(record.findingId); });
@@ -308,27 +401,27 @@ function buildFindingTabHead(record, canOpenLink, closable) {
   var actions = document.createElement('div');
   actions.className = 'finding-tab-actions';
 
-  // Opens the Edit Finding window. Saving there updates this tab.
-  var editBtn = document.createElement('button');
-  editBtn.type = 'button';
-  editBtn.className = 'btn btn-accent btn-sm';
-  editBtn.textContent = 'Edit';
+  // Opens the Edit Finding window. Saving there updates this page.
+  var editBtn = buildFindingActionButton('Edit', 'btn-accent', '', function() { openEditFindingModal(record); });
   editBtn.setAttribute('aria-label', 'Edit ' + title);
-  editBtn.addEventListener('click', function() { openEditFindingModal(record); });
   actions.appendChild(editBtn);
 
+  if (options.inStep) {
+    actions.appendChild(buildFindingActionButton('Open in Tab', 'btn-ghost', 'Open this finding in its own tab in the findings window', function() {
+      _stepFindingView = null; // going back to This step then shows the list
+      openFindingTab(record);
+    }));
+  }
+  actions.appendChild(buildFindingActionButton('Open in Window', 'btn-ghost', 'Open this finding in a separate browser window', function() {
+    openFindingWindow(record);
+  }));
+
   if (canOpenLink) {
-    var linkBtn = document.createElement('button');
-    linkBtn.type = 'button';
-    linkBtn.className = 'btn btn-ghost btn-sm';
-    linkBtn.textContent = 'Go to its pattern';
-    linkBtn.title = 'Open the search pattern step this finding belongs to';
-    linkBtn.addEventListener('click', function() {
+    actions.appendChild(buildFindingActionButton('Go to its pattern', 'btn-ghost', 'Open the search pattern step this finding belongs to', function() {
       var target = resolveFindingPreviewLink(record);
       if (target) openPatternAtStepFromSearch(target.patternId, target.stepIndex);
       else showToast('That search pattern step could not be found.', true);
-    });
-    actions.appendChild(linkBtn);
+    }));
   }
 
   if (inLibrary) {
@@ -337,6 +430,109 @@ function buildFindingTabHead(record, canOpenLink, closable) {
   }
   head.appendChild(actions);
   return head;
+}
+
+// ── Findings in their own window ─────────────────────────────
+// A plain browser window showing one finding, styled like the app and kept up to date while this page is
+// open: edits show there, light/dark follows the app, and a deleted finding says so.
+function openFindingWindow(record) {
+  var findingId = String((record && record.findingId) || '').trim();
+  if (!findingId) return;
+  var entry = _findingWindows[findingId];
+  if (entry && !entry.win.closed) {
+    entry.win.focus();
+    return;
+  }
+
+  var name = 'finding-' + findingId.replace(/[^\w-]/g, '_');
+  var win = window.open('', name, 'popup,width=560,height=720');
+  if (!win) {
+    showToast('The new window was blocked. Allow pop-ups for this site and try again.', true);
+    return;
+  }
+
+  var doc = win.document;
+  doc.open();
+  doc.write('<!doctype html><html lang="en"><head><meta charset="utf-8">'
+    + '<meta name="viewport" content="width=device-width, initial-scale=1"><title>Finding</title></head>'
+    + '<body class="finding-window"><main class="finding-window-main"></main></body></html>');
+  doc.close();
+  Array.prototype.forEach.call(document.querySelectorAll('link[rel="stylesheet"]'), function(link) {
+    var copy = doc.createElement('link');
+    copy.rel = 'stylesheet';
+    copy.href = link.href; // already absolute
+    doc.head.appendChild(copy);
+  });
+
+  _findingWindows[findingId] = { win: win, fallback: record, seen: false, drawn: null };
+  bindFindingWindowsTheme();
+  refreshFindingWindows();
+  win.focus();
+}
+
+function refreshFindingWindows() {
+  Object.keys(_findingWindows).forEach(function(findingId) {
+    var entry = _findingWindows[findingId];
+    if (!entry.win || entry.win.closed) {
+      delete _findingWindows[findingId];
+      return;
+    }
+    var deleted = !keepFindingWhileItExists(entry);
+    var record = deleted ? null : (getFindingRecordById(findingId) || entry.fallback);
+    drawFindingWindow(entry, record);
+  });
+}
+
+function drawFindingWindow(entry, record) {
+  var doc = entry.win.document;
+  var main = doc.querySelector('.finding-window-main');
+  if (!main) return;
+  doc.documentElement.classList.toggle('dark', document.documentElement.classList.contains('dark'));
+  if (entry.drawn === (record || 'deleted')) return;
+
+  var scroller = doc.scrollingElement || doc.documentElement;
+  var scrollTop = entry.drawn ? scroller.scrollTop : 0;
+  entry.drawn = record || 'deleted';
+  main.innerHTML = '';
+
+  var title = record ? (record.subsectionTitle || 'Finding') : 'Finding deleted';
+  doc.title = title;
+  var head = doc.createElement('div');
+  head.className = 'finding-tab-head' + (record && record.isRedFinding ? ' is-red' : '');
+  var titleEl = doc.createElement('h1');
+  titleEl.className = 'finding-tab-title';
+  titleEl.textContent = title;
+  head.appendChild(titleEl);
+  if (record && getFindingRecordById(record.findingId)) {
+    var meta = doc.createElement('p');
+    meta.className = 'finding-tab-meta';
+    meta.textContent = describeFindingLinks(record);
+    head.appendChild(meta);
+  }
+  main.appendChild(head);
+
+  if (!record) {
+    var gone = doc.createElement('p');
+    gone.className = 'step-section-empty';
+    gone.textContent = 'This finding has been deleted.';
+    main.appendChild(gone);
+    return;
+  }
+
+  // Rendered here, then copied in: the copy drops the app's image handlers, so images open in a new tab.
+  var body = doc.importNode(buildFindingBody(record, document), true);
+  Array.prototype.forEach.call(body.querySelectorAll('img'), function(img) {
+    img.addEventListener('click', function() { entry.win.open(img.src, '_blank', 'noopener'); });
+  });
+  main.appendChild(body);
+  scroller.scrollTop = scrollTop;
+}
+
+var _findingWindowsThemeBound = false;
+function bindFindingWindowsTheme() {
+  if (_findingWindowsThemeBound || typeof MutationObserver === 'undefined') return;
+  _findingWindowsThemeBound = true;
+  new MutationObserver(refreshFindingWindows).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
 }
 
 // ── Folders for pinned findings ──────────────────────────────
@@ -418,7 +614,10 @@ function buildFindingTabMenuItems(findingId) {
 
   var pinned = isFindingPinned(findingId);
   var opened = _openedFindingTabs.some(function(tab) { return tab.findingId === findingId; });
-  var items = [{ label: 'Edit Finding', onSelect: function() { openEditFindingModal(record); } }];
+  var items = [
+    { label: 'Edit Finding', onSelect: function() { openEditFindingModal(record); } },
+    { label: 'Open in New Window', onSelect: function() { openFindingWindow(record); } }
+  ];
   if (getFindingRecordById(findingId)) {
     items.push({
       label: pinned ? 'Unpin Finding' : 'Pin Finding',
